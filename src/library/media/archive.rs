@@ -120,13 +120,17 @@ mod tests {
     use std::io::Write;
     use std::path::PathBuf;
 
+    fn payload(name: &str) -> &[u8] {
+        name.rsplit('/').next().unwrap().as_bytes()
+    }
+
     fn zip_bytes(names: &[&str]) -> Vec<u8> {
         let mut bytes = Vec::new();
         let mut archive = rawzip::ZipArchiveWriter::new(&mut bytes);
         for name in names {
             let (mut entry, config) = archive.new_file(name).start().unwrap();
             let mut writer = config.wrap(&mut entry);
-            writer.write_all(name.as_bytes()).unwrap();
+            writer.write_all(payload(name)).unwrap();
             let (_, descriptor) = writer.finish().unwrap();
             entry.finish(descriptor).unwrap();
         }
@@ -149,7 +153,7 @@ mod tests {
         assert_eq!(pages, ["頁/2.png", "頁/10.png"]);
         for page in &pages {
             let data = extract_image_from_archive(&path, page).await.unwrap();
-            assert_eq!(data, page.as_bytes());
+            assert_eq!(data, payload(page));
         }
 
         // Erase every local header but the first: only a reader that seeks to
@@ -185,6 +189,7 @@ mod tests {
 
         let pages = image_list(&path).await.unwrap();
         assert_eq!(pages.len(), 1);
-        extract_image_from_archive(&path, &pages[0]).await.unwrap();
+        let data = extract_image_from_archive(&path, &pages[0]).await.unwrap();
+        assert_eq!(data, payload(name));
     }
 }
