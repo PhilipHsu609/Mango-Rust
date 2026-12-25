@@ -21,3 +21,9 @@ for name in Alpha Beta Charlie Delta Echo Foxtrot Golf; do
     zip -q -j "$destination/$title/$title $volume.zip" "$work"/*.png
   done
 done
+
+# "Date added" is the ctime in whole seconds, and titles whose files straddle a
+# second can split into two "recently added" cards. Give every file the same one.
+until [ "$(stat -c %Z "$destination"/*/*.zip | sort -u | wc -l)" -eq 1 ]; do
+  touch "$destination"/*/*.zip
+done
