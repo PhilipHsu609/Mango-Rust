@@ -103,6 +103,8 @@ impl Fixture {
                 size,
                 mtime_ns: mtime_ns.parse().unwrap(),
             },
+            // Parallel tests share the scan lock.
+            Duration::from_secs(60),
         )
         .await
     }
@@ -222,6 +224,38 @@ async fn a_file_rewritten_after_the_preview_is_kept() {
         .await;
     assert!(matches!(result, Err(DeleteError::Changed)), "{result:?}");
     assert!(path.exists());
+}
+
+#[tokio::test]
+async fn a_delete_during_a_long_scan_gives_up_and_never_runs_later() {
+    let fixture = Fixture::new(false, &["Series/Vol 1.cbz", "Series/Vol 2.cbz"]).await;
+    let (title_id, entry_id) = fixture.ids("Series/Vol 1.cbz");
+    let shown = preview(&fixture.shared.load(), &title_id, &entry_id)
+        .await
+        .unwrap();
+
+    let scan = SCAN_LOCK.lock().await;
+    let result = delete(
+        Arc::clone(&fixture.shared),
+        fixture.storage.clone(),
+        Arc::clone(&fixture.config),
+        DeleteRequest {
+            admin: "admin".to_string(),
+            title_id,
+            entry_id,
+            size: shown.size_bytes,
+            mtime_ns: shown.mtime_ns.parse().unwrap(),
+        },
+        Duration::from_millis(20),
+    )
+    .await;
+    assert!(matches!(result, Err(DeleteError::ScanRunning)));
+    drop(scan);
+
+    fixture.rescan().await;
+    assert!(fixture.root().join("Series/Vol 1.cbz").exists());
+    fixture.delete("Series/Vol 1.cbz").await.unwrap();
+    assert!(!fixture.root().join("Series/Vol 1.cbz").exists());
 }
 
 #[cfg(unix)]

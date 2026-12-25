@@ -113,7 +113,7 @@ const deleteEntry = (titleID, entryID) => {
 
 const sendDelete = (url, preview) => {
 	// Cannot be dismissed, so the admin cannot submit twice while it waits.
-	const waiting = UIkit.modal.dialog('<p class="uk-modal-body">Deleting… (waits for any running scan)</p>', {
+	const waiting = UIkit.modal.dialog('<p class="uk-modal-body">Deleting…</p>', {
 		bgClose: false,
 		escClose: false
 	});
@@ -141,7 +141,8 @@ const sendDelete = (url, preview) => {
 		})
 		.fail(jqXHR => {
 			waiting.hide();
-			if (jqXHR.status === 0) {
+			// No response, or a proxy gave up while the server was still working.
+			if ([0, 502, 504].includes(jqXHR.status)) {
 				UIkit.modal.alert('The request did not finish. The delete may have completed; reload to check.');
 				return;
 			}
