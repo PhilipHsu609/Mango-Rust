@@ -8,9 +8,15 @@ use serde::Deserialize;
 
 use crate::{
     auth::AdminOnly,
-    library::entry_delete::{self, DeleteError, DeletePreview, DeleteRequest},
+    library::{
+        entry_delete::{self, DeleteError, DeletePreview, DeleteRequest},
+        scan::scan_progress,
+    },
     AppState,
 };
+
+/// Long enough for a routine rescan, well below common reverse-proxy timeouts.
+const SCAN_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The confirmation values the admin saw in the preview.
 #[derive(Deserialize)]
@@ -36,7 +42,7 @@ pub async fn delete_preview(
 
 /// DELETE /api/admin/entry-delete/:tid/:eid - Permanently delete an archive entry's file.
 /// Runs in a spawned task, so closing the browser cannot stop it halfway.
-#[utoipa::path(delete, path = "/api/admin/entry-delete/{tid}/{eid}", tag = "admin", summary = "Delete archive entry", params(("tid" = String, Path, description = "Title identifier"), ("eid" = String, Path, description = "Entry identifier"), ("size" = u64, Query, description = "File size shown in the preview"), ("mtime_ns" = String, Query, description = "Modification time shown in the preview")), responses((status = 200, description = "Entry deleted, possibly with cleanup warnings"), (status = 400, description = "Invalid confirmation values"), (status = 404, description = "Entry not found"), (status = 409, description = "File changed since the preview"), (status = 422, description = "Not an archive file")))]
+#[utoipa::path(delete, path = "/api/admin/entry-delete/{tid}/{eid}", tag = "admin", summary = "Delete archive entry", params(("tid" = String, Path, description = "Title identifier"), ("eid" = String, Path, description = "Entry identifier"), ("size" = u64, Query, description = "File size shown in the preview"), ("mtime_ns" = String, Query, description = "Modification time shown in the preview")), responses((status = 200, description = "Entry deleted, possibly with cleanup warnings"), (status = 400, description = "Invalid confirmation values"), (status = 404, description = "Entry not found"), (status = 409, description = "File changed since the preview, or a library scan is running; nothing was deleted"), (status = 422, description = "Not an archive file")))]
 pub async fn delete_entry(
     State(state): State<AppState>,
     AdminOnly(username): AdminOnly,
@@ -58,6 +64,7 @@ pub async fn delete_entry(
         state.storage.clone(),
         state.config.clone(),
         request,
+        SCAN_WAIT,
     ));
     match task.await {
         Ok(Ok(outcome)) => Json(serde_json::json!({
@@ -96,6 +103,23 @@ fn error_response(error: DeleteError) -> Response {
             StatusCode::UNPROCESSABLE_ENTITY,
             "Only archive files can be deleted",
         ),
+        DeleteError::ScanRunning => {
+            let progress = scan_progress();
+            let done = if progress.scanning && progress.total > 0 {
+                format!(
+                    " ({} of {} folders done)",
+                    progress.completed, progress.total
+                )
+            } else {
+                String::new()
+            };
+            failure(
+                StatusCode::CONFLICT,
+                &format!(
+                    "A library scan is running{done}. Nothing was deleted; try again when it finishes."
+                ),
+            )
+        }
         DeleteError::Failed(error) => {
             failure(StatusCode::INTERNAL_SERVER_ERROR, &error.to_string())
         }

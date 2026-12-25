@@ -5,7 +5,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use serde::Serialize;
 
@@ -48,6 +48,8 @@ pub enum DeleteError {
     Changed,
     /// Not an archive file (a loose-image folder or another file type).
     Refused,
+    /// A scan held the library past the allowed wait; nothing was deleted.
+    ScanRunning,
     Failed(Error),
 }
 
@@ -73,14 +75,22 @@ pub async fn preview(
 
 /// Delete the entry's file, rescan, then remove its metadata keys and row.
 /// Callers run this in a spawned task so a dropped request cannot stop it halfway.
+/// Gives up after `scan_wait` if a scan is running: a full scan can outlast the
+/// request, and the file would then be deleted long after the admin saw an error.
 pub async fn delete(
     shared: SharedLibrary,
     storage: Storage,
     config: Arc<Config>,
     request: DeleteRequest,
+    scan_wait: Duration,
 ) -> Result<DeleteOutcome, DeleteError> {
     let mut checked = None;
-    let result = delete_locked(&shared, &storage, &config, &request, &mut checked).await;
+    let result = match tokio::time::timeout(scan_wait, SCAN_LOCK.lock()).await {
+        Ok(guard) => {
+            delete_locked(&shared, &storage, &config, &request, &guard, &mut checked).await
+        }
+        Err(_) => Err(DeleteError::ScanRunning),
+    };
     let (relative_path, size_bytes) = checked
         .map(|preview| (preview.relative_path, preview.size_bytes.to_string()))
         .unwrap_or_default();
@@ -89,6 +99,7 @@ pub async fn delete(
         Err(DeleteError::NotFound) => ("not_found", &[]),
         Err(DeleteError::Changed) => ("changed", &[]),
         Err(DeleteError::Refused) => ("refused", &[]),
+        Err(DeleteError::ScanRunning) => ("scan_running", &[]),
         Err(DeleteError::Failed(_)) => ("failed", &[]),
     };
     let error = match &result {
@@ -114,9 +125,9 @@ async fn delete_locked(
     storage: &Storage,
     config: &Config,
     request: &DeleteRequest,
+    guard: &tokio::sync::MutexGuard<'_, ()>,
     checked: &mut Option<DeletePreview>,
 ) -> Result<DeleteOutcome, DeleteError> {
-    let guard = SCAN_LOCK.lock().await;
     let library = shared.load_full();
     let (title, entry) = lookup(&library, &request.title_id, &request.entry_id)?;
     let preview = inspect(&library, title, entry).await?;
@@ -133,7 +144,7 @@ async fn delete_locked(
         .await
         .map_err(io_error)?;
 
-    let rescan = rescan_and_publish(shared, storage, config, &guard).await;
+    let rescan = rescan_and_publish(shared, storage, config, guard).await;
     let warnings = cleanup_after_rescan(shared, storage, title, entry, rescan).await;
     Ok(DeleteOutcome {
         removes_title: preview.removes_title,
