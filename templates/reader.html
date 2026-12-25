@@ -1,197 +1,143 @@
 <!DOCTYPE html>
-<html class="reader-bg">
+<html lang="en" data-theme="mango-dark">
 
 <head>
   <meta charset="utf-8">
-  <meta name="X-UA-Compatible" content="IE=edge">
   <title>Mango - Reader</title>
   <meta name="description" content="Mango - Manga Server and Web Reader">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="/static/dist/css/mango.css" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="stylesheet" href="/static/dist/css/app.css">
   <link rel="icon" href="/static/favicon.ico">
   <link rel="apple-touch-icon" href="/static/img/icons/apple-touch-icon.png">
   <link rel="manifest" href="/static/manifest.json">
-
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.2.1/jquery.min.js"></script>
-  <script type="module" src="https://cdn.jsdelivr.net/gh/alpinejs/alpine@v2.8.0/dist/alpine.min.js"></script>
-  <script nomodule src="https://cdn.jsdelivr.net/gh/alpinejs/alpine@v2.8.0/dist/alpine-ie11.min.js" defer></script>
-  <script src="/static/js/common.js"></script>
 </head>
 
-<body style="position:relative;" x-data="readerComponent()" x-init="init($nextTick)" @resize.window="resized()">
-  <div class="uk-section uk-section-default uk-section-small reader-bg" :style="mode === 'continuous' ? '' : 'padding:0; position: relative;'">
-
-    <div @keydown.window.debounce="keyHandler($event)"></div>
-
-    <div class="uk-container uk-container-small">
-      <div id="alert"></div>
-      <div x-show="loading">
-        <div :class="alertClass" x-show="msg" uk-alert>
-          <p x-text="msg"></p>
-        </div>
+<body class="min-h-dvh bg-black text-base-content" data-title="{{ title_id }}" data-entry="{{ entry_id }}" data-page="{{ current_page }}" data-pages="{{ total_pages }}" data-progress="{{ progress }}" data-finished="{{ finished }}" data-exit-url="{{ exit_url }}">
+  <main class="mx-auto max-w-4xl">
+    <img id="first-page" src="/api/page/{{ title_id }}/{{ entry_id }}/{{ current_page }}" alt="Page {{ current_page }}" class="w-full">
+    <div id="load-error" hidden class="fixed inset-x-0 bottom-0 z-30 mx-auto max-w-4xl bg-base-100/95 px-3 pt-3 pb-safe">
+      <div role="alert" class="alert alert-error mb-3">The pages of this entry could not be loaded.</div>
+      <div class="flex gap-3">
+        <button type="button" data-exit class="btn btn-lg flex-1">Exit</button>
+        <button type="button" id="retry" class="btn btn-primary btn-lg flex-1">Try again</button>
       </div>
     </div>
+    <div id="pages" hidden></div>
+  </main>
+  <div id="single" hidden class="flex min-h-dvh"></div>
 
-    <div
-      :class="{'uk-container': true, 'uk-container-small': mode === 'continuous', 'uk-container-expand': mode !== 'continuous'}" style="width: fit-content;">
-      <div x-show="!loading && mode === 'continuous'" x-cloak>
-        <template x-if="!loading && mode === 'continuous'" x-for="item in items">
-          <img
-            uk-img
-            :class="{'uk-align-center': true, 'spine': item.width < 50}"
-            :data-src="item.url"
-            :width="item.width"
-            :height="item.height"
-            :id="item.id"
-            :style="`margin-top:${margin}px; margin-bottom:${margin}px`"
-            @click="clickImage($event)"
-            />
-        </template>
-        {% if let Some(url) = next_entry_url %}
-          <button id="next-btn" class="uk-align-center uk-button uk-button-primary" @click="nextEntry('{{ url }}')">Next Entry</button>
-        {% else %}
-          <button id="next-btn" class="uk-align-center uk-button uk-button-primary" @click="exitReader('{{ exit_url }}')">Exit Reader</button>
-        {% endif %}
+  <section id="end" hidden class="mx-auto max-w-4xl bg-base-100 p-5 pb-24">
+    <p class="mb-4 text-center opacity-60">Finished {{ entry.name }}</p>
+    <button type="button" data-exit class="btn btn-neutral btn-lg mb-6 w-full">Exit</button>
+    {% include "partials/reader-more.html" %}
+  </section>
+
+  <div id="save-error" hidden role="alert" class="alert alert-error fixed inset-x-3 top-3 z-40 mx-auto max-w-md">Your reading progress is not being saved.</div>
+
+  <div id="controls" hidden class="fixed inset-x-0 bottom-0 z-30 bg-base-100/95 pt-2 pb-safe">
+    <div class="mx-auto max-w-4xl">
+      <div class="mb-2 flex items-center gap-1 px-3">
+        <button type="button" data-exit aria-label="Exit" class="btn btn-square btn-ghost btn-lg">
+          <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+        <div class="min-w-0 flex-1 px-1 text-center text-sm">
+          <div class="truncate font-semibold">{{ entry.name }}</div>
+          <div id="page-number" class="tabular-nums opacity-60">{{ current_page }} / {{ total_pages }}</div>
+        </div>
+        <button type="button" id="open-entries" aria-label="Other entries" class="btn btn-square btn-ghost btn-lg">
+          <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <button type="button" id="open-settings" aria-label="Settings" class="btn btn-square btn-ghost btn-lg">
+          <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg>
+        </button>
       </div>
-
-      <div x-cloak x-show="!loading && mode !== 'continuous'" class="uk-flex uk-flex-middle" :style="`height:${fitType === 'vert' ? '100vh' : ''}; min-width: fit-content;`">
-
-        <img uk-img :class="{
-                             'uk-align-center': true,
-                             'uk-animation-slide-left': flipAnimation === 'left',
-                             'uk-animation-slide-right': flipAnimation === 'right'
-                             }" :data-src="curItem.url" :width="curItem.width" :height="curItem.height" :id="curItem.id" @click="clickImage($event)" :style="`
-                                                                                                                                                               width:${fitType === 'horz' ? '100vw' : 'auto'};
-                                                                                                                                                               height:${fitType === 'vert' ? '100vh' : 'auto'};
-                                                                                                                                                               margin-bottom:0;
-                                                                                                                                                               max-width:${fitType === 'horz' ? '100%' : fitType === 'vert' ? '' : 'none' };
-                                                                                                                                                               max-height:${fitType === 'vert' ? '100%' : fitType === 'horz' ? '' : 'none'};
-                                                                                                                                                               object-fit: contain;
-                                                                                                                                                               `" />
-
-        <div style="position:absolute;z-index:1; top:0;left:0; width:30%;height:100%;" @click="flipPage(false ^ enableRightToLeft)"></div>
-        <div style="position:absolute;z-index:1; top:0;right:0; width:30%;height:100%;" @click="flipPage(true ^ enableRightToLeft)"></div>
+      <div id="strip" class="no-scrollbar relative flex gap-1.5 overflow-x-auto px-3"></div>
+      <div class="px-4 pt-3 pb-1">
+        <input id="seek" type="range" min="1" max="{{ total_pages }}" value="{{ current_page }}" aria-label="Page" class="range range-primary range-sm w-full">
       </div>
-
     </div>
   </div>
 
-  <div id="modal-sections" class="uk-flex-top" uk-modal>
-    <div class="uk-modal-dialog uk-margin-auto-vertical">
-      <button class="uk-modal-close-default" type="button" uk-close></button>
-      <div class="uk-modal-header">
-        <h3 class="uk-modal-title break-word">{{ entry_name }}</h3>
-        <p class="uk-text-meta uk-margin-remove-bottom break-word">{{ entry_path }}</p>
+  <dialog id="entries-sheet" data-sheet aria-label="Entries" class="modal modal-bottom md:modal-middle">
+    <div class="modal-box flex max-h-[75dvh] flex-col p-0">
+      {% include "partials/sheet-grip.html" %}
+      <div class="sheet-body" tabindex="-1" autofocus>
+        <div class="mb-3 flex items-start gap-2">
+          <div class="min-w-0 flex-1">
+            <h2 class="text-lg leading-tight font-semibold">{{ title_name }}</h2>
+            <p class="text-sm opacity-60">{{ entries.len() }} {% if entries.len() == 1 %}entry{% else %}entries{% endif %}</p>
+          </div>
+          <a href="{{ exit_url }}" class="btn btn-ghost -mt-1 -mr-2 shrink-0">Open page</a>
+        </div>
+        <ul>
+          {% for item in entries %}
+          <li>
+            <a href="{{ item.url }}" data-switch {% if item.current %}aria-current="page"{% endif %} class="flex items-center gap-3 rounded-lg p-2 aria-[current]:bg-base-300">
+              <img src="{{ item.cover_url }}" alt="" loading="lazy" class="h-16 w-11 shrink-0 rounded bg-base-300 object-cover">
+              <span class="min-w-0">
+                <span class="line-clamp-2 leading-snug">{{ item.name }}</span>
+                <span class="text-sm opacity-60">{{ item.status }}</span>
+              </span>
+            </a>
+          </li>
+          {% endfor %}
+        </ul>
       </div>
-      <div class="uk-modal-body">
-        <div class="uk-margin">
-          <p x-text="`Progress: ${selectedIndex}/${items.length} (${(selectedIndex/items.length * 100).toFixed(1)}%)`"></p>
-        </div>
-        <div class="uk-margin">
-          <label class="uk-form-label" for="page-select">Jump to Page</label>
-          <div class="uk-form-controls">
-            <select id="page-select" class="uk-select" @change="pageChanged()" x-model="selectedIndex">
-              {% for p in 1..=total_pages %}
-                <option value="{{ p }}">{{ p }}</option>
-              {% endfor %}
-            </select>
-          </div>
-        </div>
+      {% include "partials/sheet-close.html" %}
+    </div>
+    <form method="dialog" class="modal-backdrop touch-none"><button aria-label="Close">close</button></form>
+  </dialog>
 
-        <div class="uk-margin">
-          <label class="uk-form-label" for="mode-select">Mode</label>
-          <div class="uk-form-controls">
-            <select id="mode-select" class="uk-select" @change="modeChanged($nextTick)">
-              <option value="continuous">Continuous</option>
-              <option value="paged">Paged</option>
-            </select>
-          </div>
+  <dialog id="settings-sheet" data-sheet aria-label="Reading settings" class="modal modal-bottom md:modal-middle">
+    <div class="modal-box flex max-h-[75dvh] flex-col p-0">
+      {% include "partials/sheet-grip.html" %}
+      <div class="sheet-body" tabindex="-1" autofocus>
+        <h2 class="mb-3 text-lg font-semibold">Reading settings</h2>
+        <div class="join mb-3 w-full">
+          <button type="button" data-mode="continuous" class="btn btn-lg join-item flex-1">Scroll</button>
+          <button type="button" data-mode="paged" class="btn btn-lg join-item flex-1">Page by page</button>
         </div>
-
-        <div class="uk-margin" x-show="mode !== 'continuous'">
-          <label class="uk-form-label" for="fit-select">Page fit</label>
-          <div class="uk-form-controls">
-            <select id="fit-select" class="uk-select" @change="fitChanged()">
+        <label data-only="continuous" class="block py-3">
+          <span class="mb-2 flex justify-between"><span>Space between pages</span><span id="gap-value" class="opacity-60"></span></span>
+          <input id="gap" type="range" min="0" max="50" step="5" class="range range-primary range-sm w-full">
+        </label>
+        <div data-only="paged">
+          <label class="flex items-center justify-between gap-4 py-3">Page fit
+            <select id="fit" class="select w-40 text-base">
               <option value="vert">Fit height</option>
               <option value="horz">Fit width</option>
               <option value="real">Real size</option>
             </select>
-          </div>
+          </label>
+          <label class="flex items-center justify-between py-3">Right to left<input id="right-to-left" type="checkbox" class="toggle toggle-primary"></label>
+          <label class="flex items-center justify-between py-3">Page turn animation<input id="animate" type="checkbox" class="toggle toggle-primary"></label>
+          <label class="block py-3">
+            <span class="mb-2 flex justify-between"><span>Pages to load ahead</span><span id="preload-value" class="opacity-60"></span></span>
+            <input id="preload" type="range" min="0" max="5" class="range range-primary range-sm w-full">
+          </label>
         </div>
-
-        <div class="uk-margin" x-show="mode === 'continuous'">
-          <label class="uk-form-label" for="margin-range" x-text="`Page Margin: ${margin}px`"></label>
-          <div class="uk-form-controls">
-            <input id="margin-range" class="uk-range" type="range" min="0" max="50" step="5" x-model="margin" @change="marginChanged()">
-          </div>
-        </div>
-
-        <div class="uk-margin uk-form-horizontal" x-show="mode !== 'continuous'">
-          <label class="uk-form-label" for="enable-flip-animation">Enable Flip Animation</label>
-          <div class="uk-form-controls">
-            <input id="enable-flip-animation" class="uk-checkbox" type="checkbox" x-model="enableFlipAnimation" @change="enableFlipAnimationChanged()">
-          </div>
-        </div>
-        <div class="uk-margin uk-form-horizontal" x-show="mode !== 'continuous'">
-          <label class="uk-form-label" for="preload-lookahead" x-text="`Preload Image: ${preloadLookahead} page(s)`"></label>
-          <div class="uk-form-controls">
-            <input id="preload-lookahead" class="uk-range" type="range" min="0" max="5" step="1" x-model.number="preloadLookahead" @change="preloadLookaheadChanged()">
-          </div>
-        </div>
-
-        <div class="uk-margin uk-form-horizontal" x-show="mode !== 'continuous'">
-          <label class="uk-form-label" for="enable-right-to-left">Right to Left</label>
-          <div class="uk-form-controls">
-            <input id="enable-right-to-left" class="uk-checkbox" type="checkbox" x-model="enableRightToLeft" @change="enableRightToLeftChanged()">
-          </div>
-        </div>
-        <hr class="uk-divider-icon">
-
-        <div class="uk-margin">
-          <label class="uk-form-label" for="entry-select">Jump to Entry</label>
-          <div class="uk-form-controls">
-            <select id="entry-select" class="uk-select" @change="entryChanged()">
-              {% for entry in entries %}
-                <option value="{{ entry.id }}"
-                {% if entry.id == entry_id %}
-                  selected
-                {% endif %}>
-                {{ entry.name }}
-                </option>
-              {% endfor %}
-            </select>
-          </div>
-        </div>
+        <p class="pt-3 text-xs break-all opacity-50">{{ entry_path }}</p>
       </div>
-      <div class="uk-modal-footer uk-text-right">
-        {% if let Some(url) = prev_entry_url %}
-          <a class="uk-button uk-button-default uk-margin-small-bottom uk-margin-small-right" href="{{ url }}">Previous Entry</a>
-        {% endif %}
-        {% if let Some(url) = next_entry_url %}
-          <a class="uk-button uk-button-default uk-margin-small-bottom uk-margin-small-right" href="{{ url }}">Next Entry</a>
-        {% endif %}
-        <a class="uk-button uk-button-danger uk-margin-small-bottom uk-margin-small-right" href="{{ exit_url }}">Exit Reader</a>
-      </div>
+      {% include "partials/sheet-close.html" %}
     </div>
-  </div>
+    <form method="dialog" class="modal-backdrop touch-none"><button aria-label="Close">close</button></form>
+  </dialog>
 
-  <script>
-    const base_url = "/";
-    const page = {{ current_page }};
-    const tid = "{{ title_id }}";
-    const eid = "{{ entry_id }}";
-  </script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/protonet-jquery.inview/1.1.2/jquery.inview.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/uikit@3.5.9/dist/js/uikit.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/uikit@3.5.9/dist/js/uikit-icons.min.js"></script>
-  <script src="/static/js/alert.js"></script>
-  <script src="/static/js/reader.js"></script>
+  <dialog id="end-sheet" data-sheet aria-label="End of entry" class="modal modal-bottom md:modal-middle">
+    <div class="modal-box flex max-h-[75dvh] flex-col p-0">
+      {% include "partials/sheet-grip.html" %}
+      <div class="sheet-body" tabindex="-1" autofocus>
+        <p class="mb-4 text-center opacity-60">Finished {{ entry.name }}</p>
+        <button type="button" data-exit class="btn btn-neutral btn-lg mb-6 w-full">Exit</button>
+        {% include "partials/reader-more.html" %}
+      </div>
+      {% include "partials/sheet-close.html" %}
+    </div>
+    <form method="dialog" class="modal-backdrop touch-none"><button aria-label="Close">close</button></form>
+  </dialog>
+
+  <script src="/static/js/sheet.js"></script>
+  <script src="/static/js/reader.js?v=2"></script>
 </body>
-
-<style>
-img[data-src][src*='data:image'] { background: white; }
-img:not(.spine) { width: 100%; }
-.reader-bg { background: black; }
-</style>
 
 </html>
