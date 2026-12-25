@@ -34,6 +34,8 @@ base64 = "0.21"
 
 # Archive handling (libarchive - supports ZIP, RAR, 7z)
 compress-tools = { version = "0.15", features = ["tokio"] }
+# Reads ZIP page names from the central directory (libarchive visits every member)
+rawzip = "0.5"
 
 # Image processing for thumbnails
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
