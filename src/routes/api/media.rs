@@ -346,10 +346,21 @@ pub async fn get_dimensions(
     let mut dimensions = Vec::with_capacity(entry_pages);
     let mut dims_to_cache = Vec::with_capacity(entry_pages);
 
+    // Reading every page in full makes opening a book slow, so measure what we
+    // can from the image headers. Failures are logged by the full read below.
+    let quick = media::quick_page_dimensions(&entry_clone)
+        .await
+        .unwrap_or_default();
+
     for page_idx in 0..entry_pages {
+        if let Some((width, height)) = quick.get(page_idx).copied().flatten() {
+            dimensions.push(PageDimension { width, height });
+            dims_to_cache.push((page_idx, width, height));
+            continue;
+        }
         match media::get_page(&entry_clone, page_idx).await {
             Ok(data) => {
-                let (width, height, estimated) = match get_image_dimensions(&data) {
+                let (width, height, estimated) = match media::image_dimensions(&data) {
                     Some((w, h)) => (w, h, false),
                     None => {
                         tracing::warn!(
@@ -393,19 +404,6 @@ pub async fn get_dimensions(
     }
 
     Ok(dimensions_response(dimensions, &etag, cache_control))
-}
-
-/// Get image dimensions from raw image data
-fn get_image_dimensions(data: &[u8]) -> Option<(u32, u32)> {
-    // Try to use image crate to get dimensions without full decode
-    use std::io::Cursor;
-
-    let reader = image::ImageReader::new(Cursor::new(data))
-        .with_guessed_format()
-        .ok()?;
-
-    let dims = reader.into_dimensions().ok()?;
-    Some(dims)
 }
 
 #[derive(Deserialize)]

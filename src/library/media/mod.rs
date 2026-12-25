@@ -27,6 +27,24 @@ pub async fn get_page(entry: &Entry, page: usize) -> Result<Vec<u8>> {
     }
 }
 
+/// Dimensions of the pages that can be measured without reading them fully,
+/// in page order. Use `get_page` and `image_dimensions` for the rest.
+pub async fn quick_page_dimensions(entry: &Entry) -> Result<Vec<Option<(u32, u32)>>> {
+    if entry.path.is_dir() {
+        return Ok(vec![None; entry.image_files.len()]);
+    }
+    archive::zip_page_dimensions(&entry.path, &entry.image_files).await
+}
+
+/// Get image dimensions from the start of the image data, without decoding it.
+pub fn image_dimensions(data: &[u8]) -> Option<(u32, u32)> {
+    image::ImageReader::new(std::io::Cursor::new(data))
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()
+}
+
 /// Archive formats supported by the archive decoder.
 const EXTRACTABLE_ARCHIVE_EXTENSIONS: &[&str] = &["zip", "cbz", "rar", "cbr", "7z", "cb7"];
 
