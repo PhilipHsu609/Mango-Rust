@@ -1,0 +1,123 @@
+/* Styles for the redesigned pages (Tailwind + daisyUI). Pages not redesigned yet use mango.less. */
+@import "tailwindcss" source(none);
+@source "../../templates/reader.html";
+@source "../../templates/partials";
+@source "../js/reader.js";
+@source "../js/sheet.js";
+
+@plugin "daisyui" {
+  themes: false;
+}
+@plugin "daisyui/theme" {
+  name: "mango-dark";
+  default: true;
+  color-scheme: dark;
+  --color-base-100: oklch(18% 0.008 70);
+  --color-base-200: oklch(23% 0.01 70);
+  --color-base-300: oklch(30% 0.012 70);
+  --color-base-content: oklch(94% 0.008 80);
+  --color-primary: oklch(78% 0.16 65);
+  --color-primary-content: oklch(20% 0.04 65);
+  --color-secondary: oklch(72% 0.14 145);
+  --color-secondary-content: oklch(20% 0.04 145);
+  --color-accent: oklch(72% 0.14 145);
+  --color-accent-content: oklch(20% 0.04 145);
+  --color-neutral: oklch(30% 0.012 70);
+  --color-neutral-content: oklch(94% 0.008 80);
+  --color-info: oklch(75% 0.1 230);
+  --color-info-content: oklch(20% 0.04 230);
+  --color-success: oklch(75% 0.14 150);
+  --color-success-content: oklch(20% 0.04 150);
+  --color-warning: oklch(82% 0.15 85);
+  --color-warning-content: oklch(22% 0.05 85);
+  --color-error: oklch(66% 0.19 25);
+  --color-error-content: oklch(98% 0.01 25);
+  --radius-selector: 1rem;
+  --radius-field: 0.75rem;
+  --radius-box: 1rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+body {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* The page behind an open sheet must not move. */
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+
+@utility pb-safe {
+  padding-bottom: calc(env(safe-area-inset-bottom) + 0.5rem);
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Bottom sheet (static/js/sheet.js). The body leaves room for the close button. */
+.sheet-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  outline: none !important;
+  padding: 0.25rem 0.75rem calc(env(safe-area-inset-bottom) + 4.75rem);
+}
+
+/* Reader pages */
+#pages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--page-gap, 5px);
+}
+#pages img {
+  width: 100%;
+  height: auto;
+  background: var(--color-base-200);
+}
+#pages img.spine {
+  width: auto;
+  margin-inline: auto;
+}
+#single img {
+  margin: auto;
+}
+#single[data-fit="vert"] img {
+  width: 100%;
+  height: 100dvh;
+  object-fit: contain;
+}
+#single[data-fit="horz"] img {
+  width: 100%;
+  height: auto;
+}
+#single[data-fit="real"] img {
+  max-width: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #single img.from-right {
+    animation: flip-right 0.2s ease-out;
+  }
+  #single img.from-left {
+    animation: flip-left 0.2s ease-out;
+  }
+}
+@keyframes flip-right {
+  from {
+    transform: translateX(30%);
+    opacity: 0;
+  }
+}
+@keyframes flip-left {
+  from {
+    transform: translateX(-30%);
+    opacity: 0;
+  }
+}

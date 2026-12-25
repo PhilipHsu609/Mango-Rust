@@ -69,3 +69,61 @@ impl NavigationState {
 pub fn render_error<E: std::fmt::Display>(e: E) -> Error {
     Error::Internal(format!("Template render error: {}", e))
 }
+
+/// The part of an entry's file name that identifies the work, for display only.
+/// Names like `(event) [creator] Work [language] [group]` repeat the creator and
+/// push the work's own name out of sight, so bracketed blocks are cut from both
+/// ends. Falls back to the full name when nothing else is left.
+pub fn short_entry_name(full: &str) -> &str {
+    const BRACKETS: [(char, char); 3] = [('[', ']'), ('(', ')'), ('【', '】')];
+
+    let mut name = full.trim();
+    while let Some(rest) = BRACKETS.iter().find_map(|&(open, close)| {
+        let inner = name.strip_prefix(open)?;
+        Some(&inner[inner.find(close)? + close.len_utf8()..])
+    }) {
+        name = rest.trim_start();
+    }
+    while let Some(rest) = BRACKETS.iter().find_map(|&(open, close)| {
+        let inner = name.strip_suffix(close)?;
+        // Only the last block: start after any earlier closing bracket.
+        let from = inner.rfind(close).map_or(0, |at| at + close.len_utf8());
+        Some(&inner[..from + inner[from..].find(open)?])
+    }) {
+        name = rest.trim_end();
+    }
+    if name.is_empty() {
+        full
+    } else {
+        name
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::short_entry_name;
+
+    #[test]
+    fn short_names_keep_only_the_work() {
+        for (full, short) in [
+            ("[Creator] Work Name [English]", "Work Name"),
+            (
+                "(C99) [Circle (Artist)] 作品名 (Original) [中国翻訳] [DL版]",
+                "作品名",
+            ),
+            (
+                "【Group】 Work (Part 2) Extra 【無修正】",
+                "Work (Part 2) Extra",
+            ),
+            ("Vol. 1", "Vol. 1"),
+            ("Vol. 1 (Digital)", "Vol. 1"),
+            // Nothing left, or brackets that do not pair up.
+            ("[Creator] [English]", "[Creator] [English]"),
+            ("[Creator Work", "[Creator Work"),
+            ("Work]", "Work]"),
+            ("", ""),
+        ] {
+            assert_eq!(short_entry_name(full), short, "{full}");
+        }
+    }
+}
