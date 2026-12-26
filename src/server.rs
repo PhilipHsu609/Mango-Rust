@@ -19,7 +19,7 @@ use crate::{
     auth::{require_auth, SESSION_TOKEN_KEY},
     config::Config,
     error::Result,
-    library::{scan::spawn_periodic_scanner, Library},
+    library::{media::spawn_periodic_preparation, scan::spawn_periodic_scanner, Library},
     routes::presentation::NavigationState,
     routes::{
         admin::{cache, dashboard, entries, maintenance, storage, users},
@@ -94,11 +94,19 @@ async fn mango_cors(request: Request<Body>, next: Next) -> Response {
     response
 }
 
+/// Session key for the day the session was last renewed, in days since 1970.
+const SESSION_RENEWED_KEY: &str = "renewed";
+
 // tower-sessions 0.11 only persists modified sessions. Renew an existing session
-// on reads too, so its stored expiry and browser cookie roll together.
+// on reads too, so its stored expiry and browser cookie roll together. Once a day
+// is enough; renewing writes to the database, and a page loads dozens of covers.
 async fn refresh_active_session(session: Session, request: Request<Body>, next: Next) -> Response {
     if session.id().is_some() && !session.is_empty().await {
-        session.set_expiry(Some(Expiry::OnInactivity(time::Duration::days(365))));
+        let today = time::OffsetDateTime::now_utc().unix_timestamp() / 86400;
+        // Storing a changed value marks the session as modified.
+        if let Err(error) = session.insert(SESSION_RENEWED_KEY, today).await {
+            tracing::error!("Error renewing session: {}", error);
+        }
     }
     next.run(request).await
 }
@@ -246,6 +254,14 @@ pub async fn run(config: Config) -> Result<()> {
         );
     } else {
         tracing::info!("Periodic library scanning disabled (scan_interval_minutes = 0)");
+    }
+
+    if config.thumbnail_generation_interval_hours > 0 {
+        spawn_periodic_preparation(
+            library.clone(),
+            storage.clone(),
+            config.thumbnail_generation_interval_hours,
+        );
     }
 
     tracing::info!("Library initialization complete (server ready)");

@@ -656,11 +656,7 @@ impl Storage {
 
     /// Save dimensions for an entry (replaces existing)
     /// Uses transaction to ensure atomicity
-    pub async fn save_dimensions(
-        &self,
-        entry_id: &str,
-        dimensions: &[(usize, u32, u32)],
-    ) -> Result<()> {
+    pub async fn save_dimensions(&self, entry_id: &str, dimensions: &[(u32, u32)]) -> Result<()> {
         let mut tx = self.pool.begin().await?;
 
         // Delete existing dimensions for this entry
@@ -670,12 +666,12 @@ impl Storage {
             .await?;
 
         // Insert new dimensions
-        for (page_num, width, height) in dimensions {
+        for (page_num, (width, height)) in dimensions.iter().enumerate() {
             sqlx::query(
                 "INSERT INTO dimensions (entry_id, page_num, width, height) VALUES (?, ?, ?, ?)",
             )
             .bind(entry_id)
-            .bind(*page_num as i64)
+            .bind(page_num as i64)
             .bind(*width as i64)
             .bind(*height as i64)
             .execute(&mut *tx)
@@ -686,24 +682,24 @@ impl Storage {
         Ok(())
     }
 
-    /// Check if dimensions are cached for an entry
-    pub async fn has_dimensions(&self, entry_id: &str) -> Result<bool> {
-        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dimensions WHERE entry_id = ?")
-            .bind(entry_id)
-            .fetch_one(&self.pool)
-            .await?;
-
-        Ok(count > 0)
+    /// Number of stored page dimensions per entry
+    pub async fn dimension_counts(&self) -> Result<std::collections::HashMap<String, usize>> {
+        let rows: Vec<(String, i64)> =
+            sqlx::query_as("SELECT entry_id, COUNT(*) FROM dimensions GROUP BY entry_id")
+                .fetch_all(&self.pool)
+                .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, count)| (id, count as usize))
+            .collect())
     }
 
-    /// Get dimension count for an entry (to check if cache is stale)
-    pub async fn get_dimensions_count(&self, entry_id: &str) -> Result<usize> {
-        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dimensions WHERE entry_id = ?")
-            .bind(entry_id)
-            .fetch_one(&self.pool)
+    /// IDs of the entries that have a thumbnail
+    pub async fn thumbnail_ids(&self) -> Result<std::collections::HashSet<String>> {
+        let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM thumbnails")
+            .fetch_all(&self.pool)
             .await?;
-
-        Ok(count as usize)
+        Ok(ids.into_iter().collect())
     }
 }
 
@@ -797,7 +793,7 @@ mod tests {
         .await
         .unwrap();
         storage
-            .save_dimensions(id, &[(0, 100, 200), (1, 100, 200)])
+            .save_dimensions(id, &[(100, 200), (100, 200)])
             .await
             .unwrap();
     }

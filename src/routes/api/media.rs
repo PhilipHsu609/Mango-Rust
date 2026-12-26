@@ -74,7 +74,7 @@ pub async fn get_page(
     } else {
         "public, max-age=86400"
     };
-    Ok(image_response(image_data, mime_type, previous_etag, Some(cache_control)).into_response())
+    Ok(image_response(image_data, mime_type, previous_etag, cache_control).into_response())
 }
 
 /// GET /api/cover/:tid/:eid - Get manga entry cover/thumbnail
@@ -133,7 +133,9 @@ pub async fn get_cover(
     let previous_etag = headers
         .get(header::IF_NONE_MATCH)
         .and_then(|value| value.to_str().ok());
-    Ok(image_response(data, &mime, previous_etag, None).into_response())
+    // A stored thumbnail never changes, and a new entry gets a new ID.
+    let cache_control = "private, max-age=2592000";
+    Ok(image_response(data, &mime, previous_etag, cache_control).into_response())
 }
 
 pub(in crate::routes) fn join_base_url(base_url: &str, path: &str) -> String {
@@ -204,7 +206,7 @@ fn image_response(
     data: Vec<u8>,
     mime: &str,
     previous_etag: Option<&str>,
-    cache_control: Option<&str>,
+    cache_control: &str,
 ) -> axum::response::Response {
     use sha1::Digest;
 
@@ -224,12 +226,10 @@ fn image_response(
         mime.parse()
             .unwrap_or_else(|_| axum::http::HeaderValue::from_static("application/octet-stream")),
     );
-    if let Some(cache_control) = cache_control {
-        headers.insert(
-            header::CACHE_CONTROL,
-            cache_control.parse().expect("static cache-control header"),
-        );
-    }
+    headers.insert(
+        header::CACHE_CONTROL,
+        cache_control.parse().expect("static cache-control header"),
+    );
     (StatusCode::OK, headers, data).into_response()
 }
 
@@ -342,67 +342,23 @@ pub async fn get_dimensions(
         }
     }
 
-    // Extract dimensions from archive (cache miss or stale)
-    let mut dimensions = Vec::with_capacity(entry_pages);
-    let mut dims_to_cache = Vec::with_capacity(entry_pages);
+    // Measure the pages (cache miss or stale)
+    let measured = media::measure_pages(&entry_clone).await;
 
-    // Reading every page in full makes opening a book slow, so measure what we
-    // can from the image headers. Failures are logged by the full read below.
-    let quick = media::quick_page_dimensions(&entry_clone)
-        .await
-        .unwrap_or_default();
-
-    for page_idx in 0..entry_pages {
-        if let Some((width, height)) = quick.get(page_idx).copied().flatten() {
-            dimensions.push(PageDimension { width, height });
-            dims_to_cache.push((page_idx, width, height));
-            continue;
-        }
-        match media::get_page(&entry_clone, page_idx).await {
-            Ok(data) => {
-                let (width, height, estimated) = match media::image_dimensions(&data) {
-                    Some((w, h)) => (w, h, false),
-                    None => {
-                        tracing::warn!(
-                            "Could not determine dimensions for page {} of entry {}, using defaults",
-                            page_idx,
-                            entry_id
-                        );
-                        (1000, 1000, true)
-                    }
-                };
-                dimensions.push(PageDimension { width, height });
-                // Only cache actual dimensions, not estimated ones
-                if !estimated {
-                    dims_to_cache.push((page_idx, width, height));
-                }
-            }
-            Err(e) => {
-                tracing::error!(
-                    "Failed to read page {} of entry {}: {}. Using estimated dimensions.",
-                    page_idx,
-                    entry_id,
-                    e
-                );
-                dimensions.push(PageDimension {
-                    width: 1000,
-                    height: 1000,
-                });
-            }
-        }
-    }
-
-    // Save to cache if we got all dimensions successfully
-    if dims_to_cache.len() == entry_pages {
-        if let Err(e) = state
-            .storage
-            .save_dimensions(&entry_id, &dims_to_cache)
-            .await
-        {
+    // Only cache actual dimensions, not estimated ones
+    if let Some(complete) = measured.iter().copied().collect::<Option<Vec<_>>>() {
+        if let Err(e) = state.storage.save_dimensions(&entry_id, &complete).await {
             tracing::warn!("Failed to cache dimensions for entry {}: {}", entry_id, e);
         }
     }
 
+    let dimensions = measured
+        .into_iter()
+        .map(|size| {
+            let (width, height) = size.unwrap_or((1000, 1000));
+            PageDimension { width, height }
+        })
+        .collect();
     Ok(dimensions_response(dimensions, &etag, cache_control))
 }
 

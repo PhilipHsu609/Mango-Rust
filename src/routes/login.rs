@@ -166,7 +166,7 @@ pub async fn api_login(
 /// GET /logout - Clear session and redirect to login
 pub async fn logout(session: Session) -> Redirect {
     // Clear session
-    let _ = session.delete().await;
+    let _ = session.flush().await;
     tracing::info!("User logged out");
     Redirect::to("/login")
 }
