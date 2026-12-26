@@ -1,4 +1,4 @@
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::library::Entry;
 
 use super::get_page;
@@ -26,11 +26,7 @@ pub async fn generate_thumbnail(
         }
     };
 
-    // Decoding and resizing takes long enough to hold up other requests.
-    let buffer = match tokio::task::spawn_blocking(move || shrink(&page_data))
-        .await
-        .map_err(|e| crate::error::Error::Internal(format!("Thumbnail task failed: {e}")))?
-    {
+    let buffer = match shrink(page_data).await {
         Ok(buffer) => buffer,
         Err(e) => {
             tracing::warn!("Failed to make thumbnail of {}: {}", entry.title, e);
@@ -65,17 +61,24 @@ pub async fn generate_thumbnail(
 }
 
 /// Scale a page down to a JPEG 200 pixels wide, or 300 high if it is landscape.
-fn shrink(page: &[u8]) -> image::ImageResult<Vec<u8>> {
-    let img = image::load_from_memory(page)?;
-    let (width, height) = if img.height() > img.width() {
-        (200, u32::MAX)
-    } else {
-        (u32::MAX, 300)
+pub async fn shrink(page: Vec<u8>) -> Result<Vec<u8>> {
+    let scale = move || -> image::ImageResult<Vec<u8>> {
+        let img = image::load_from_memory(&page)?;
+        let (width, height) = if img.height() > img.width() {
+            (200, u32::MAX)
+        } else {
+            (u32::MAX, 300)
+        };
+        let mut buffer = std::io::Cursor::new(Vec::new());
+        img.resize(width, height, image::imageops::FilterType::Lanczos3)
+            .write_to(&mut buffer, image::ImageFormat::Jpeg)?;
+        Ok(buffer.into_inner())
     };
-    let mut buffer = std::io::Cursor::new(Vec::new());
-    img.resize(width, height, image::imageops::FilterType::Lanczos3)
-        .write_to(&mut buffer, image::ImageFormat::Jpeg)?;
-    Ok(buffer.into_inner())
+    // Decoding and resizing takes long enough to hold up other requests.
+    tokio::task::spawn_blocking(scale)
+        .await
+        .map_err(|e| Error::Internal(format!("Task join error: {e}")))?
+        .map_err(|e| Error::Internal(format!("Failed to scale image: {e}")))
 }
 
 /// Get thumbnail from database
