@@ -15,8 +15,7 @@
 </search>
 <div class="px-3 md:px-6">
   <p id="search-status" role="status" class="mb-3 text-sm opacity-70" hidden></p>
-  <h2 id="titles-heading" class="mb-2 font-semibold" hidden>Titles</h2>
-  <ul id="titles" class="card-grid">
+  <ul role="list" id="titles" class="card-grid">
     {% for title in titles %}
     {% call cards::title_card(title, "", loop.index <= 12) %}
     {% if loop.index == 24 || (loop.last && loop.index < 24) %}<li id="first-screen" hidden></li>{% endif %}

@@ -20,7 +20,7 @@
       <h1 class="text-xl leading-tight font-bold text-balance md:text-3xl">{{ title.name }}</h1>
       <p class="text-sm opacity-70">{{ title.summary() }}</p>
       {% if !tags.is_empty() %}
-      <ul aria-label="Tags" class="mt-2 flex flex-wrap gap-1.5">
+      <ul role="list" aria-label="Tags" class="mt-2 flex flex-wrap gap-1.5">
         {% for tag in tags %}<li><a href="/tags/{{ tag.encoded }}" class="badge badge-soft">{{ tag.name }}</a></li>{% endfor %}
       </ul>
       {% endif %}
@@ -28,7 +28,7 @@
     <button type="button" data-open-sheet="sort-sheet" aria-label="Sort" class="btn btn-ghost size-11 p-0">{% call icon::sort() %}</button>
     <button type="button" data-options="/book/{{ title.id }}/options" aria-label="Title options" class="btn btn-ghost size-11 p-0">{% call icon::dots() %}</button>
   </div>
-  <ul id="contents" class="card-grid">
+  <ul role="list" id="contents" class="card-grid">
     {% for child in title.titles %}{% call cards::title_card(child, "", loop.index <= 9) %}{% endfor %}
     {% for entry in title.entries %}{% call cards::entry_card(entry, false, true, loop.index <= 9) %}{% endfor %}
   </ul>

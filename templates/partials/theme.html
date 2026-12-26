@@ -1,8 +1,10 @@
 <script>
     // Dark unless the user chose otherwise on the Admin page. Inline, so no other theme flashes first.
-    {
+    function applyTheme() {
       const setting = localStorage.getItem('theme') ?? 'dark';
       const light = setting === 'light' || (setting === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
       document.documentElement.dataset.theme = light ? 'mango-light' : 'mango-dark';
     }
+    applyTheme();
+    matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyTheme);
   </script>

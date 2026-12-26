@@ -1,35 +1,16 @@
-{% extends "base.html" %}
+{% extends "app.html" %}
 
-{% block title %}Reader Error{% endblock %}
+{% block title %}Cannot open this entry{% endblock %}
 
 {% block content %}
-  <div id="modal" class="uk-flex-top" uk-modal>
-    <div class="uk-modal-dialog uk-margin-auto-vertical">
-      <button class="uk-modal-close-default" type="button" uk-close></button>
-      <div class="uk-modal-header">
-        <div>
-          <h3 class="uk-modal-title uk-margin-remove-top">Error</h3>
-        </div>
-        <p class="uk-text-meta uk-margin-remove-bottom">{{ entry_path }}</p>
-        <p class="uk-text-meta uk-margin-remove-top">{{ err_msg }}</p>
-      </div>
-      <div class="uk-modal-body">
-        <p uk-margin>
-          {% if let Some(url) = next_entry_url %}
-            <a class="uk-button uk-button-default" href="{{ url }}">Next Entry</a>
-          {% endif %}
-          <a class="uk-button uk-button-primary" href="{{ exit_url }}">Return to Title</a>
-        </p>
-      </div>
-    </div>
+<div class="mx-auto max-w-xl px-4 py-16">
+  <h1 class="mb-4 text-xl font-bold">This entry cannot be opened</h1>
+  <p class="alert alert-error alert-soft mb-3 block wrap-anywhere">{{ err_msg }}</p>
+  <p class="mb-6 text-sm wrap-anywhere opacity-70">{{ entry_path }}</p>
+  <div class="flex flex-wrap gap-2">
+    <a href="{{ exit_url }}" data-back class="btn btn-primary btn-lg flex-1">Go back</a>
+    {% if let Some(url) = next_entry_url %}<a href="{{ url }}" class="btn btn-lg flex-1">Next entry</a>{% endif %}
   </div>
-{% endblock %}
-
-{% block scripts %}
-  <script>
-    UIkit.modal('#modal').show();
-    UIkit.util.on('#modal', 'hide', function() {
-      location.href = document.querySelector('.uk-button-primary').href;
-    });
-  </script>
+  <span id="first-screen"></span>
+</div>
 {% endblock %}

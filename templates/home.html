@@ -17,7 +17,7 @@
 {% if empty_library %}
 <div class="mx-auto max-w-md px-4 py-16">
   <h2 class="mb-3 text-xl font-bold">Your library is empty</h2>
-  <p class="mb-4">Add files to the library folder and they will appear here after the next scan, which runs every {{ scan_interval }} minutes.{% if nav.is_admin %} You can also scan now from <a href="/admin" class="link">Admin</a>.{% endif %}</p>
+  <p class="mb-4">Add files to the library folder and they will appear here after the next scan{% if scan_interval > 0 %}, which runs every {{ scan_interval }} minutes{% endif %}.{% if nav.is_admin %} You can also scan now from <a href="/admin" class="link">Admin</a>.{% endif %}</p>
   <dl class="text-sm wrap-anywhere">
     <dt class="opacity-70">Library folder</dt><dd class="mb-3"><code>{{ library_path }}</code></dd>
     <dt class="opacity-70">Set it in</dt><dd><code>{{ config_path }}</code></dd>
@@ -27,7 +27,7 @@
 {% if !continue_reading.is_empty() %}
 <section aria-labelledby="continue-title" class="home-row">
   <h2 id="continue-title">Continue reading</h2>
-  <ul class="row-scroller">
+  <ul role="list" class="row-scroller">
     {% for entry in continue_reading %}
     <li class="relative flex w-[82vw] max-w-sm shrink-0 snap-start overflow-hidden rounded-box bg-base-200">
       <a href="/reader/{{ entry.title_id }}/{{ entry.id }}" class="flex min-w-0 flex-1 gap-3">
@@ -48,14 +48,14 @@
 {% if !recently_added.is_empty() %}
 <section aria-labelledby="recent-title" class="home-row">
   <h2 id="recent-title">Recently added</h2>
-  <ul class="row-scroller row-cards">{% for item in recently_added %}{% call row_card(item) %}{% endfor %}</ul>
+  <ul role="list" class="row-scroller row-cards">{% for item in recently_added %}{% call row_card(item) %}{% endfor %}</ul>
 </section>
 {% endif %}
 <span id="first-screen"></span>
 {% if !start_reading.is_empty() %}
 <section aria-labelledby="start-title" class="home-row">
   <h2 id="start-title">Not started yet</h2>
-  <ul class="row-scroller row-cards">{% for item in start_reading %}{% call row_card(item) %}{% endfor %}</ul>
+  <ul role="list" class="row-scroller row-cards">{% for item in start_reading %}{% call row_card(item) %}{% endfor %}</ul>
 </section>
 {% endif %}
 {% endblock %}

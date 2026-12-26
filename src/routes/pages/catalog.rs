@@ -10,7 +10,7 @@ use crate::{
     library::{
         ordering::{compare_title_keys, SortOptions, TitleNameOrder, TitleSortKey},
         reading::title_progress_percent,
-        SortMethod,
+        Library, SortMethod, Title,
     },
     routes::{
         cards::{EntryCard, TitleCard},
@@ -28,26 +28,42 @@ pub struct SortParams {
     pub ascend: Option<String>,
 }
 
-/// Title data for the tag template
-#[derive(serde::Serialize)]
-struct TitleData {
-    id: String,
-    name: String,
-    display_name: String,
-    cover_url: String,
-    sort_title: Option<String>,
-    mtime: i64,
-    entry_count: usize,
-    progress: f32,
-    progress_display: String,
-}
-
 const SORT_OPTIONS: [(&str, &str); 4] = [
     ("auto", "Automatic"),
     ("title", "Name"),
     ("time_modified", "Date modified"),
     ("progress", "Progress"),
 ];
+
+/// Cards for `titles`, sorted for `username`.
+async fn title_cards(
+    state: &AppState,
+    lib: &Library,
+    titles: Vec<&Title>,
+    username: &str,
+    options: SortOptions,
+) -> Result<Vec<TitleCard>> {
+    let sort_titles = state.storage.get_title_sort_titles().await?;
+    let mut cards = Vec::new();
+    for title in titles {
+        let progress = title_progress_percent(title, lib.metadata(), username)
+            .await
+            .unwrap_or(0.0);
+        let info = lib.metadata().read(&title.path).await?;
+        let mut card = TitleCard::new(title, &info);
+        card.finished = progress >= 100.0;
+        cards.push((title, card, f64::from(progress)));
+    }
+    cards.sort_by(|left, right| {
+        let [left, right] = [left, right].map(|(title, _, progress)| TitleSortKey {
+            name: sort_titles.get(&title.id).unwrap_or(&title.title),
+            mtime: title.mtime,
+            progress: *progress,
+        });
+        compare_title_keys(left, right, options, TitleNameOrder::Natural)
+    });
+    Ok(cards.into_iter().map(|(_, card, _)| card).collect())
+}
 
 /// Library page template
 #[derive(Template)]
@@ -75,33 +91,13 @@ pub async fn library(
         )
         .await?;
 
-    let sort_titles = state.storage.get_title_sort_titles().await?;
-    let mut titles = Vec::new();
-    for title in lib.get_titles() {
-        let progress = title_progress_percent(title, lib.metadata(), &user.username)
-            .await
-            .unwrap_or(0.0);
-        let info = lib.metadata().read(&title.path).await?;
-        let mut card = TitleCard::new(title, &info);
-        card.finished = progress >= 100.0;
-        titles.push((title, card, f64::from(progress)));
-    }
     let options = SortOptions {
         method: SortMethod::parse(&sort_method),
         ascending,
     };
-    titles.sort_by(|left, right| {
-        let [left, right] = [left, right].map(|(title, _, progress)| TitleSortKey {
-            name: sort_titles.get(&title.id).unwrap_or(&title.title),
-            mtime: title.mtime,
-            progress: *progress,
-        });
-        compare_title_keys(left, right, options, TitleNameOrder::Natural)
-    });
-
     let template = LibraryTemplate {
         nav: NavigationState::library().with_admin(user.is_admin),
-        titles: titles.into_iter().map(|(_, card, _)| card).collect(),
+        titles: title_cards(&state, &lib, lib.get_titles(), &user.username, options).await?,
         sort_choices: sort_choices(&SORT_OPTIONS, &sort_method, ascending),
     };
     Ok(Html(template.render().map_err(render_error)?))
@@ -209,29 +205,19 @@ pub async fn list_tags_page(State(state): State<AppState>, user: User) -> Result
 struct TagTemplate {
     nav: NavigationState,
     tag: String,
-    title_count: usize,
-    titles: Vec<TitleData>,
-    sort_name_asc: bool,
-    sort_name_desc: bool,
-    sort_time_asc: bool,
-    sort_time_desc: bool,
-    sort_progress_asc: bool,
-    sort_progress_desc: bool,
+    titles: Vec<TitleCard>,
+    sort_choices: Vec<SortChoice>,
 }
 
-/// GET /tags/:tag - Show filtered library view for a specific tag
+/// GET /tags/:tag - Titles with this tag
 pub async fn view_tag_page(
     State(state): State<AppState>,
     Path(tag): Path<String>,
     Query(params): Query<SortParams>,
     user: User,
 ) -> Result<Html<String>> {
-    let storage = &state.storage;
-    let lib = state.library.load();
-
-    // Get all title IDs with this tag
-    let title_ids = storage.get_tag_titles(&tag).await?;
-
+    let lib = state.library.load_full();
+    let title_ids = state.storage.get_tag_titles(&tag).await?;
     if title_ids.is_empty() {
         return Err(crate::error::Error::NotFound(format!(
             "Tag '{}' not found",
@@ -239,111 +225,22 @@ pub async fn view_tag_page(
         )));
     }
 
-    // Get title objects for these IDs
-    let mut titles: Vec<TitleData> = title_ids
+    let (method, ascending) =
+        SortMethod::from_params(params.sort.as_deref(), params.ascend.as_deref());
+    let titles = title_ids
         .iter()
-        .filter_map(|id| {
-            lib.get_title(id).map(|title| TitleData {
-                id: title.id.clone(),
-                name: title.title.clone(),
-                display_name: title.title.clone(),
-                cover_url: title
-                    .entries
-                    .first()
-                    .map(|entry| format!("/api/cover/{}/{}", title.id, entry.id))
-                    .unwrap_or_else(|| "/static/img/placeholder.png".to_string()),
-                sort_title: None,
-                mtime: title.mtime,
-                entry_count: title.entries.len(),
-                progress: 0.0,
-                progress_display: String::from("0.0"),
-            })
-        })
+        .filter_map(|id| lib.get_title(id))
         .collect();
-
-    // Load progress for each title
-    for title_data in &mut titles {
-        let title = lib.get_title(&title_data.id).unwrap();
-        let info = lib.metadata().read(&title.path).await?;
-        title_data.display_name = if info.display_name.is_empty() {
-            title.title.clone()
-        } else {
-            info.display_name.clone()
-        };
-        if !info.cover_url.is_empty() {
-            title_data.cover_url = info.cover_url.clone();
-        }
-        title_data.sort_title = state.storage.get_title_sort_title(&title.id).await?;
-        let progress_pct = title_progress_percent(title, lib.metadata(), &user.username).await?;
-        title_data.progress = progress_pct;
-        title_data.progress_display = format!("{:.1}", progress_pct);
-    }
-
-    // Determine sort method
-    let (sort_method, ascending) =
-        crate::library::SortMethod::from_params(params.sort.as_deref(), params.ascend.as_deref());
-
-    titles.sort_by(|left, right| {
-        compare_title_keys(
-            TitleSortKey {
-                name: left.sort_title.as_deref().unwrap_or(&left.name),
-                mtime: left.mtime,
-                progress: f64::from(left.progress),
-            },
-            TitleSortKey {
-                name: right.sort_title.as_deref().unwrap_or(&right.name),
-                mtime: right.mtime,
-                progress: f64::from(right.progress),
-            },
-            SortOptions {
-                method: sort_method,
-                ascending,
-            },
-            TitleNameOrder::Natural,
-        )
-    });
-
-    // Determine which sort option is active
-    let (
-        sort_name_asc,
-        sort_name_desc,
-        sort_time_asc,
-        sort_time_desc,
-        sort_progress_asc,
-        sort_progress_desc,
-    ) = match (sort_method, ascending) {
-        (crate::library::SortMethod::Name, true)
-        | (crate::library::SortMethod::TimeAdded, true) => {
-            (true, false, false, false, false, false)
-        }
-        (crate::library::SortMethod::Name, false)
-        | (crate::library::SortMethod::TimeAdded, false) => {
-            (false, true, false, false, false, false)
-        }
-        (crate::library::SortMethod::TimeModified, true) => {
-            (false, false, true, false, false, false)
-        }
-        (crate::library::SortMethod::TimeModified, false) => {
-            (false, false, false, true, false, false)
-        }
-        (crate::library::SortMethod::Progress, true) => (false, false, false, false, true, false),
-        (crate::library::SortMethod::Progress, false) => (false, false, false, false, false, true),
-        (crate::library::SortMethod::Auto, true) => (true, false, false, false, false, false),
-        (crate::library::SortMethod::Auto, false) => (false, true, false, false, false, false),
-    };
-
+    let options = SortOptions { method, ascending };
     let template = TagTemplate {
         nav: NavigationState::tags().with_admin(user.is_admin),
         tag,
-        title_count: titles.len(),
-        titles,
-        sort_name_asc,
-        sort_name_desc,
-        sort_time_asc,
-        sort_time_desc,
-        sort_progress_asc,
-        sort_progress_desc,
+        titles: title_cards(&state, &lib, titles, &user.username, options).await?,
+        sort_choices: sort_choices(
+            &SORT_OPTIONS,
+            params.sort.as_deref().unwrap_or("auto"),
+            ascending,
+        ),
     };
-
     Ok(Html(template.render().map_err(render_error)?))
 }

@@ -1,45 +1,39 @@
 <!DOCTYPE html>
-<html>
+<html lang="en" data-theme="mango-dark">
+
 <head>
   <meta charset="utf-8">
-  <meta name="X-UA-Compatible" content="IE=edge">
-  <title>Mango - Login</title>
+  <title>Log in - Mango</title>
   <meta name="description" content="Mango - Manga Server and Web Reader">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="/static/dist/css/mango.css" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  {% include "partials/theme.html" %}
+  <link rel="stylesheet" href="/static/dist/css/app.css?v=3">
   <link rel="icon" href="/static/favicon.ico">
   <link rel="apple-touch-icon" href="/static/img/icons/apple-touch-icon.png">
-
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.2.1/jquery.min.js"></script>
-  <script src="/static/js/common.js"></script>
+  <link rel="manifest" href="/static/manifest.json">
+  <script defer src="/static/js/password.js"></script>
 </head>
-<body>
-  <div class="uk-section uk-flex uk-flex-middle uk-animation-fade" uk-height-viewport="">
-    <div class="uk-width-1-1">
-      <div class="uk-container">
-        <div class="uk-grid-margin uk-grid uk-grid-stack" uk-grid="">
-          <div class="uk-width-1-1@m">
-            <div class="uk-margin uk-width-large uk-margin-auto uk-card uk-card-default uk-card-body uk-box-shadow-large">
-              <h3 class="uk-card-title uk-text-center">Log In</h3>
-              <form action="/login" method="post">
-                <div class="uk-margin">
-                  <div class="uk-inline uk-width-1-1"><span class="uk-form-icon" uk-icon="icon:user"></span><input class="uk-input uk-form-large" type="text" name="username"></div>
-                </div>
-                <div class="uk-margin">
-                  <div class="uk-inline uk-width-1-1"><span class="uk-form-icon" uk-icon="icon:lock"></span><input class="uk-input uk-form-large" type="password" name="password"></div>
-                </div>
-                <div class="uk-margin"><button class="uk-button uk-button-primary uk-button-large uk-width-1-1">Login</button></div>
-              </form>
-            </div>
-          </div>
-        </div>
+
+<body class="min-h-dvh bg-base-100 text-base-content">
+  <main class="mx-auto max-w-sm px-4 pt-[max(12dvh,1.5rem)] pb-safe">
+    <img src="/static/img/icons/icon.png" alt="" width="80" height="80" class="mx-auto mb-2 size-20">
+    <h1 class="mb-6 text-center text-2xl font-bold">Log in to Mango</h1>
+    <p id="login-failed" role="alert" hidden class="alert alert-error alert-soft mb-4">Wrong username or password.</p>
+    <form action="/login" method="post">
+      <label for="username" class="mb-1 block">Username</label>
+      <input id="username" name="username" type="text" required autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" class="input input-lg mb-4 w-full text-base">
+      <label for="current-password" class="mb-1 block">Password</label>
+      <div class="input input-lg mb-6 w-full text-base">
+        <input id="current-password" name="password" type="password" required autocomplete="current-password" enterkeyhint="go">
+        {% include "partials/password-toggle.html" %}
       </div>
-    </div>
-  </div>
+      <button type="submit" class="btn btn-primary btn-lg w-full">Log in</button>
+    </form>
+  </main>
   <script>
-    setTheme();
+    // A failed login redirects back here, so the page was reached from itself.
+    if (document.referrer.split(/[?#]/)[0] === location.origin + location.pathname) document.getElementById('login-failed').hidden = false;
   </script>
-  <script src="https://cdn.jsdelivr.net/npm/uikit@3.5.9/dist/js/uikit.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/uikit@3.5.9/dist/js/uikit-icons.min.js"></script>
 </body>
+
 </html>

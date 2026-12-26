@@ -14,7 +14,6 @@ struct AdminTemplate {
     missing_count: usize,
     storage_total: Option<String>,
     version: &'static str,
-    base_url: String,
 }
 
 /// GET /admin - Admin dashboard
@@ -41,7 +40,6 @@ pub async fn admin_dashboard(
         missing_count,
         storage_total,
         version: VERSION,
-        base_url: state.config.base_url.clone(),
     };
 
     Ok(Html(template.render().map_err(render_error)?))

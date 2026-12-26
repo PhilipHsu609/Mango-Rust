@@ -1,171 +1,55 @@
-{% extends "base.html" %}
+{% extends "app.html" %}
+{% import "components/icons.html" as icon %}
 
-{% block title %}Cache Debug{% endblock %}
+{% block title %}Cache{% endblock %}
 
 {% block content %}
-<div x-data="cacheDebugData()">
-    <h2>Cache Debug</h2>
+<div class="mx-auto max-w-2xl px-3 pt-safe md:px-6">
+  <div class="flex items-center gap-1 py-3">
+    <a href="/admin" data-back aria-label="Back" class="btn btn-ghost -ml-2 size-11 p-0">{% call icon::back() %}</a>
+    <h1 class="min-w-0 flex-1 text-xl leading-tight font-bold wrap-anywhere">Cache</h1>
+  </div>
+  <p id="page-message" role="alert" hidden class="alert alert-error alert-soft mb-3"></p>
 
-    <div class="uk-card uk-card-default uk-card-body uk-margin-medium">
-        <h3 class="uk-card-title">LRU Cache Statistics</h3>
-
-        <dl class="uk-description-list">
-            <dt>Cache Status</dt>
-            <dd>
-                {% if stats.size_limit > 0 %}
-                    <span class="uk-badge uk-badge-success">Enabled</span>
-                {% else %}
-                    <span class="uk-badge">Disabled</span>
-                {% endif %}
-            </dd>
-
-            <dt>Memory Usage</dt>
-            <dd>
-                {{ stats.size_bytes / 1024 / 1024 }} MB / {{ stats.size_limit / 1024 / 1024 }} MB
-                ({{ stats.usage_percent() }}%)
-                <progress class="uk-progress" value="{{ stats.size_bytes }}" max="{{ stats.size_limit }}"></progress>
-            </dd>
-
-            <dt>Cache Entries</dt>
-            <dd>{{ stats.entry_count }} entries</dd>
-
-            <dt>Hit Rate</dt>
-            <dd>
-                {{ stats.hit_rate() }}%
-                ({{ stats.hit_count }} hits / {{ stats.miss_count }} misses)
-            </dd>
-
-            <dt>Evictions</dt>
-            <dd>{{ stats.eviction_count }} entries evicted</dd>
-
-            <dt>Total Requests</dt>
-            <dd>{{ stats.hit_count + stats.miss_count }}</dd>
-        </dl>
-    </div>
-
-    <div class="uk-card uk-card-default uk-card-body uk-margin-medium">
-        <h3 class="uk-card-title">Library Cache File</h3>
-
-        <dl class="uk-description-list">
-            <dt>File Path</dt>
-            <dd class="uk-text-break">{{ cache_file_path }}</dd>
-
-            {% if cache_file_exists %}
-                <dt>File Size</dt>
-                <dd>{{ cache_file_size / 1024 }} KB</dd>
-
-                <dt>Last Modified</dt>
-                <dd>{{ cache_file_modified }}</dd>
-
-                <dt>Status</dt>
-                <dd><span class="uk-badge uk-badge-success">Valid</span></dd>
-            {% else %}
-                <dt>Status</dt>
-                <dd><span class="uk-badge uk-badge-warning">No cache file</span></dd>
-            {% endif %}
-        </dl>
-    </div>
-
-    <div class="uk-card uk-card-default uk-card-body uk-margin-medium">
-        <h3 class="uk-card-title">Cache Operations</h3>
-
-        <div class="uk-grid-small uk-child-width-auto" uk-grid>
-            <div>
-                <button
-                    class="uk-button uk-button-default"
-                    @click="refreshStats()"
-                    :disabled="loading">
-                    <span uk-spinner="ratio: 0.6" x-show="loading"></span>
-                    <span x-show="!loading">Refresh Statistics</span>
-                </button>
-            </div>
-
-            <div>
-                <button
-                    class="uk-button uk-button-primary"
-                    @click="saveLibraryCache()"
-                    :disabled="loading">
-                    Save Library to Cache
-                </button>
-            </div>
-
-            <div>
-                <button
-                    class="uk-button uk-button-secondary"
-                    @click="loadLibraryCache()"
-                    :disabled="loading">
-                    Load Library from Cache
-                </button>
-            </div>
-
-            <div>
-                <button
-                    class="uk-button uk-button-danger"
-                    @click="clearCache()"
-                    :disabled="loading"
-                    uk-toggle="target: #clear-confirm">
-                    Clear All Cache
-                </button>
-            </div>
-        </div>
-
-        <div x-show="message" class="uk-alert uk-margin-top" :class="messageType === 'success' ? 'uk-alert-success' : 'uk-alert-danger'">
-            <p x-text="message"></p>
-        </div>
-    </div>
-
-    <!-- Cache Entries (Top 20) -->
-    <div class="uk-card uk-card-default uk-card-body uk-margin-medium">
-        <h3 class="uk-card-title">Recent Cache Entries (Top 20 by Access)</h3>
-
-        <div class="uk-overflow-auto">
-            <table class="uk-table uk-table-small uk-table-divider uk-table-striped">
-                <thead>
-                    <tr>
-                        <th>Key (truncated)</th>
-                        <th class="uk-text-right">Size</th>
-                        <th class="uk-text-right">Access Count</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% if entries.len() > 0 %}
-                        {% for entry in entries %}
-                        <tr>
-                            <td class="uk-text-truncate" style="max-width: 400px;">
-                                {{ entry.key }}
-                            </td>
-                            <td class="uk-text-right uk-text-nowrap">
-                                {{ entry.size_bytes / 1024 }} KB
-                            </td>
-                            <td class="uk-text-right">{{ entry.access_count }}</td>
-                        </tr>
-                        {% endfor %}
-                    {% else %}
-                        <tr>
-                            <td colspan="3" class="uk-text-center uk-text-muted">
-                                No cache entries
-                            </td>
-                        </tr>
-                    {% endif %}
-                </tbody>
-            </table>
-        </div>
-    </div>
-
-    <!-- Clear Cache Confirmation Modal -->
-    <div id="clear-confirm" uk-modal>
-        <div class="uk-modal-dialog uk-modal-body">
-            <h2 class="uk-modal-title">Clear All Cache?</h2>
-            <p>This will remove all cached sorted lists from memory. The library cache file will remain.</p>
-            <p class="uk-text-right">
-                <button class="uk-button uk-button-default uk-modal-close" type="button">Cancel</button>
-                <button class="uk-button uk-button-danger uk-modal-close" type="button" @click="confirmClearCache()">Clear Cache</button>
-            </p>
-        </div>
-    </div>
+  <h2 class="mb-2 text-sm font-semibold opacity-70">Sorted lists in memory</h2>
+  <dl class="settings">
+    <div class="flex justify-between gap-4 px-4 py-3"><dt class="opacity-70">Status</dt><dd class="text-right wrap-anywhere">{% if stats.size_limit > 0 %}Enabled{% else %}Disabled{% endif %}</dd></div>
+    <div class="flex justify-between gap-4 px-4 py-3"><dt class="opacity-70">Memory</dt><dd class="text-right wrap-anywhere">{{ stats.size_bytes / 1024 / 1024 }} of {{ stats.size_limit / 1024 / 1024 }} MB ({{ stats.usage_percent() }}%)</dd></div>
+    <div class="flex justify-between gap-4 px-4 py-3"><dt class="opacity-70">Entries</dt><dd class="text-right wrap-anywhere">{{ stats.entry_count }}</dd></div>
+    <div class="flex justify-between gap-4 px-4 py-3"><dt class="opacity-70">Hit rate</dt><dd class="text-right wrap-anywhere">{{ stats.hit_rate() }}% ({{ stats.hit_count }} hits, {{ stats.miss_count }} misses)</dd></div>
+    <div class="flex justify-between gap-4 px-4 py-3"><dt class="opacity-70">Evictions</dt><dd class="text-right wrap-anywhere">{{ stats.eviction_count }}</dd></div>
+  </dl>
+  <h2 class="mb-2 text-sm font-semibold opacity-70">Library cache file</h2>
+  <dl class="settings">
+    <div class="flex justify-between gap-4 px-4 py-3"><dt class="opacity-70">Path</dt><dd class="text-right wrap-anywhere">{{ cache_file_path }}</dd></div>
+    {% if cache_file_exists %}
+    <div class="flex justify-between gap-4 px-4 py-3"><dt class="opacity-70">Size</dt><dd class="text-right wrap-anywhere">{{ cache_file_size / 1024 }} KB</dd></div>
+    <div class="flex justify-between gap-4 px-4 py-3"><dt class="opacity-70">Last modified</dt><dd class="text-right wrap-anywhere">{{ cache_file_modified }}</dd></div>
+    {% else %}
+    <div class="flex justify-between gap-4 px-4 py-3"><dt class="opacity-70">Status</dt><dd class="text-right wrap-anywhere">No cache file</dd></div>
+    {% endif %}
+  </dl>
+  <div class="mb-6 grid gap-2">
+    <button type="button" data-request="POST /api/cache/save-library" class="btn btn-lg">Save library to file</button>
+    <button type="button" data-request="POST /api/cache/load-library" class="btn btn-lg">Load library from file</button>
+    <button type="button" data-request="POST /api/cache/clear" data-confirm="Clear the lists in memory?" data-confirm-text="They are built again when needed. The library cache file stays." data-confirm-label="Clear" class="btn btn-lg text-error">Clear lists in memory</button>
+  </div>
+  {% if !entries.is_empty() %}
+  <h2 class="mb-2 text-sm font-semibold opacity-70">Most used entries</h2>
+  <ol class="settings">
+    {% for entry in entries %}
+    <li class="flex justify-between gap-4 px-4 py-3 text-sm"><span class="min-w-0 wrap-anywhere">{{ entry.key }}</span><span class="shrink-0 opacity-70">{{ entry.size_bytes / 1024 }} KB · {{ entry.access_count }}×</span></li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+  <span id="first-screen"></span>
 </div>
 {% endblock %}
 
+{% block sheets %}
+{% include "partials/confirm-sheet.html" %}
+{% endblock %}
+
 {% block scripts %}
-<script src="/static/js/cache_debug.js"></script>
+<script defer src="/static/js/admin.js?v=2"></script>
 {% endblock %}

@@ -1,23 +1,23 @@
+/** Send a request to the JSON API; failures throw an Error with a readable message. */
+const send = async (method, url, body) => {
+	const response = await fetch(url, { method, body });
+	const text = await response.text();
+	let data;
+	try {
+		data = text ? JSON.parse(text) : {};
+	} catch {
+		// Auth and extractor rejections are plain text; proxies answer with a page.
+		const readable = response.status < 500 && text.length < 200 && text;
+		throw Object.assign(new Error(readable || `The server answered with an error (${response.status}).`), { status: response.status });
+	}
+	if (!response.ok || data.success === false || data.error) {
+		throw Object.assign(new Error(data.error || data.message || `The server answered with an error (${response.status}).`), { status: response.status });
+	}
+	return data;
+};
+
 (() => {
 	const $ = id => document.getElementById(id);
-
-	/** Send a request to the JSON API; failures throw an Error with a readable message. */
-	const send = async (method, url, body) => {
-		const response = await fetch(url, { method, body });
-		const text = await response.text();
-		let data;
-		try {
-			data = JSON.parse(text);
-		} catch {
-			// Auth and extractor rejections are plain text; proxies answer with a page.
-			const readable = response.status < 500 && text.length < 200 && text;
-			throw Object.assign(new Error(readable || `The server answered with an error (${response.status}).`), { status: response.status });
-		}
-		if (!response.ok || data.success === false || data.error) {
-			throw Object.assign(new Error(data.error || `The server answered with an error (${response.status}).`), { status: response.status });
-		}
-		return data;
-	};
 
 	/** Fill a sheet with an HTML fragment from the server and open it. */
 	const openWith = async (dialog, url) => {
@@ -55,7 +55,7 @@
 	if (location.hash === '#account' && $('account-sheet')) openSheet($('account-sheet'));
 
 	// The sort order is saved by the request, so it need not stay in the address.
-	if (new URLSearchParams(location.search).has('sort')) {
+	if (new URLSearchParams(location.search).has('sort') && !document.querySelector('[data-sort-in-address]')) {
 		history.replaceState(history.state, '', location.pathname + location.hash);
 	}
 
@@ -234,7 +234,6 @@
 				title.hidden = !title.dataset.search.includes(query);
 				if (!title.hidden) found++;
 			}
-			$('titles-heading').hidden = !query || !found;
 			clearTimeout(timer);
 			request?.abort();
 			// Keep the search in the address, so returning from the reader restores it.
@@ -242,9 +241,16 @@
 			if (query) address.searchParams.set('q', search.value.trim());
 			else address.searchParams.delete('q');
 			if (address.href !== location.href) history.replaceState(history.state, '', address);
+			const results = $('entry-results');
 			if (!query) {
-				$('entry-results').replaceChildren();
+				results?.replaceChildren();
 				$('search-status').hidden = true;
+				return;
+			}
+			const foundTitles = `${found} ${found === 1 ? 'title' : 'titles'}`;
+			if (!results) {
+				$('search-status').textContent = foundTitles;
+				$('search-status').hidden = false;
 				return;
 			}
 			timer = setTimeout(async () => {
@@ -252,9 +258,9 @@
 				try {
 					const response = await fetch(`/library/entries?${new URLSearchParams({ q: query })}`, { signal: request.signal });
 					if (!response.ok) throw new Error(response.statusText);
-					$('entry-results').innerHTML = await response.text();
-					const entries = Number($('entry-results').querySelector('[data-total]')?.dataset.total ?? 0);
-					$('search-status').textContent = `${found} ${found === 1 ? 'title' : 'titles'}, ${entries} ${entries === 1 ? 'entry' : 'entries'}`;
+					results.innerHTML = await response.text();
+					const entries = Number(results.querySelector('[data-total]')?.dataset.total ?? 0);
+					$('search-status').textContent = `${foundTitles}, ${entries} ${entries === 1 ? 'entry' : 'entries'}`;
 				} catch (error) {
 					if (error.name === 'AbortError') return;
 					$('search-status').textContent = 'Entries could not be searched.';

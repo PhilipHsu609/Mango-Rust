@@ -1,78 +1,31 @@
-{% extends "base.html" %}
+{% extends "app.html" %}
+{% import "components/cards.html" as cards %}
+{% import "components/icons.html" as icon %}
 
-{% block title %}Tag: {{ tag }}{% endblock %}
+{% block title %}{{ tag }}{% endblock %}
 
 {% block content %}
-<div x-data="tagViewData()">
-    <h2 class="uk-title">Tag: {{ tag }}</h2>
-    <p class="uk-text-meta">{{ title_count }} {% if title_count == 1 %}title{% else %}titles{% endif %} tagged</p>
-
-    <!-- Search and Sort Controls -->
-    <div class="uk-grid-small" uk-grid>
-        <div class="uk-margin-bottom uk-width-3-4@s">
-            <form class="uk-search uk-search-default">
-                <span uk-search-icon></span>
-                <input class="uk-search-input" type="search" placeholder="Search" x-model="searchQuery">
-            </form>
-        </div>
-        <div class="uk-margin-bottom uk-width-1-4@s">
-            <select class="uk-select" @change="handleSortChange($event)">
-            <option value="auto:1"{% if sort_name_asc %} selected{% endif %}>▲ Auto</option>
-            <option value="auto:0"{% if sort_name_desc %} selected{% endif %}>▼ Auto</option>
-            <option value="modified:1"{% if sort_time_asc %} selected{% endif %}>▲ Date Modified</option>
-            <option value="modified:0"{% if sort_time_desc %} selected{% endif %}>▼ Date Modified</option>
-            <option value="progress:1"{% if sort_progress_asc %} selected{% endif %}>▲ Progress</option>
-            <option value="progress:0"{% if sort_progress_desc %} selected{% endif %}>▼ Progress</option>
-            </select>
-        </div>
-    </div>
-
-    <!-- Titles Grid - using UIkit card structure like original Mango -->
-    <div class="uk-child-width-1-4@m uk-child-width-1-2" uk-grid>
-        {% for title in titles %}
-        <div class="item" x-show="matchesSearch('{{ title.display_name }}')">
-            <div class="acard" onclick="location='/book/{{ title.id }}'">
-                <div class="uk-card uk-card-default">
-                    <div class="uk-card-media-top uk-inline">
-                        <img data-src="{{ title.cover_url }}" width="100%" height="100%" alt="{{ title.display_name }}" uk-img>
-                    </div>
-                    <div class="uk-card-body">
-                        <div class="uk-card-badge label">{{ title.progress_display }}%</div>
-                        <h3 class="uk-card-title break-word">{{ title.display_name }}</h3>
-                        <p class="uk-text-meta">{{ title.entry_count }} {% if title.entry_count == 1 %}entry{% else %}entries{% endif %}</p>
-                    </div>
-                </div>
-            </div>
-        </div>
-        {% endfor %}
-
-        {% if titles.is_empty() %}
-        <p>No titles found with this tag.</p>
-        {% endif %}
-    </div>
+<div class="flex items-center gap-1 px-3 pt-safe md:px-6">
+  <a href="/tags" data-back aria-label="Back" class="btn btn-ghost -ml-2 size-11 p-0">{% call icon::back() %}</a>
+  <h1 class="min-w-0 flex-1 py-3 text-xl leading-tight font-bold wrap-anywhere">{{ tag }}</h1>
+</div>
+<search class="toolbar">
+  <label class="input flex-1 text-base">{% call icon::search() %}
+    <span class="sr-only">Search titles with this tag</span>
+    <input id="library-search" type="search" name="q" placeholder="Search titles" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+  </label>
+  <button type="button" data-open-sheet="sort-sheet" aria-label="Sort" class="btn btn-square">{% call icon::sort() %}</button>
+</search>
+<div class="px-3 md:px-6">
+  <p id="search-status" role="status" class="mb-3 text-sm opacity-70" hidden></p>
+  <ul id="titles" role="list" class="card-grid" data-sort-in-address>
+    {% for title in titles %}{% call cards::title_card(title, "", loop.index <= 12) %}{% endfor %}
+  </ul>
+  <span id="first-screen"></span>
 </div>
 {% endblock %}
 
-{% block scripts %}
-<script>
-function tagViewData() {
-    return {
-        searchQuery: '',
-
-        matchesSearch(name) {
-            if (this.searchQuery.trim() === '') return true;
-            return name.toLowerCase().includes(this.searchQuery.toLowerCase());
-        },
-
-        handleSortChange(event) {
-            const value = event.target.value;
-            const [sort, ascend] = value.split(':');
-            const urlParams = new URLSearchParams(window.location.search);
-            urlParams.set('sort', sort);
-            urlParams.set('ascend', ascend);
-            window.location.search = urlParams.toString();
-        }
-    };
-}
-</script>
+{% block sheets %}
+{% include "partials/shared-sheets.html" %}
+{% include "partials/sort-sheet.html" %}
 {% endblock %}

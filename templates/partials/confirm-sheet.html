@@ -1,0 +1,12 @@
+<dialog id="confirm-sheet" data-sheet aria-labelledby="confirm-title" aria-describedby="confirm-text" class="modal modal-bottom md:modal-middle">
+  <div class="modal-box sheet">
+    {% include "partials/sheet-grip.html" %}
+    <div class="sheet-body">
+      <h1 id="confirm-title" class="mb-2 text-lg font-semibold wrap-anywhere"></h1>
+      <p id="confirm-text" class="mb-4"></p>
+      <button type="button" id="confirm-yes" class="btn btn-error btn-lg w-full"></button>
+    </div>
+    {% include "partials/sheet-close.html" %}
+  </div>
+  {% include "partials/sheet-backdrop.html" %}
+</dialog>

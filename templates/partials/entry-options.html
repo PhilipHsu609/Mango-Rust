@@ -3,7 +3,7 @@
   <div class="min-w-0">
     <h1 id="options-name" class="leading-snug font-semibold">{{ entry.name }}</h1>
     <p class="text-sm opacity-70">{{ entry.title_name }}</p>
-    <ul aria-label="Details" class="mt-1 flex flex-wrap gap-1">
+    <ul role="list" aria-label="Details" class="mt-1 flex flex-wrap gap-1">
       {% for label in entry.labels %}<li class="badge badge-soft badge-sm">{{ label }}</li>{% endfor %}
       {% if entry.error.is_none() %}<li class="badge badge-soft badge-sm">{{ entry.page_count() }}</li>{% endif %}
     </ul>
@@ -11,7 +11,7 @@
 </div>
 {% if let Some(error) = entry.error %}<p class="alert alert-error alert-soft mb-2 wrap-anywhere">{{ error }}</p>{% endif %}
 <p data-message role="alert" class="alert alert-error my-2" hidden></p>
-<ul data-section="menu" class="menu w-full p-0 text-base">
+<ul role="list" data-section="menu" class="menu w-full p-0 text-base">
   {% if entry.error.is_none() %}
   {% if entry.started() %}<li><a href="/reader/{{ entry.title_id }}/{{ entry.id }}/1" class="py-3">Read from the beginning</a></li>{% endif %}
   {% if !entry.finished() %}<li><button type="button" data-progress="/api/progress/{{ entry.title_id }}/{{ entry.pages }}?eid={{ entry.id }}" class="py-3">Mark as read</button></li>{% endif %}
