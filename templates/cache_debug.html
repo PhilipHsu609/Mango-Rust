@@ -11,22 +11,22 @@
   </div>
   <p id="page-message" role="alert" hidden class="alert alert-error alert-soft mb-3"></p>
 
-  <h2 class="mb-2 text-sm font-semibold opacity-70">Sorted lists in memory</h2>
+  <h2 class="mb-2 text-sm font-semibold text-dim">Sorted lists in memory</h2>
   <dl class="settings">
-    <div class="flex justify-between gap-4 px-4 py-3"><dt class="opacity-70">Status</dt><dd class="text-right wrap-anywhere">{% if stats.size_limit > 0 %}Enabled{% else %}Disabled{% endif %}</dd></div>
-    <div class="flex justify-between gap-4 px-4 py-3"><dt class="opacity-70">Memory</dt><dd class="text-right wrap-anywhere">{{ stats.size_bytes / 1024 / 1024 }} of {{ stats.size_limit / 1024 / 1024 }} MB ({{ stats.usage_percent() }}%)</dd></div>
-    <div class="flex justify-between gap-4 px-4 py-3"><dt class="opacity-70">Entries</dt><dd class="text-right wrap-anywhere">{{ stats.entry_count }}</dd></div>
-    <div class="flex justify-between gap-4 px-4 py-3"><dt class="opacity-70">Hit rate</dt><dd class="text-right wrap-anywhere">{{ stats.hit_rate() }}% ({{ stats.hit_count }} hits, {{ stats.miss_count }} misses)</dd></div>
-    <div class="flex justify-between gap-4 px-4 py-3"><dt class="opacity-70">Evictions</dt><dd class="text-right wrap-anywhere">{{ stats.eviction_count }}</dd></div>
+    <div class="flex justify-between gap-4 px-4 py-3"><dt class="text-dim">Status</dt><dd class="text-right wrap-anywhere">{% if stats.size_limit > 0 %}Enabled{% else %}Disabled{% endif %}</dd></div>
+    <div class="flex justify-between gap-4 px-4 py-3"><dt class="text-dim">Memory</dt><dd class="text-right wrap-anywhere">{{ stats.size_bytes / 1024 / 1024 }} of {{ stats.size_limit / 1024 / 1024 }} MB ({{ stats.usage_percent() }}%)</dd></div>
+    <div class="flex justify-between gap-4 px-4 py-3"><dt class="text-dim">Entries</dt><dd class="text-right wrap-anywhere">{{ stats.entry_count }}</dd></div>
+    <div class="flex justify-between gap-4 px-4 py-3"><dt class="text-dim">Hit rate</dt><dd class="text-right wrap-anywhere">{{ stats.hit_rate() }}% ({{ stats.hit_count }} hits, {{ stats.miss_count }} misses)</dd></div>
+    <div class="flex justify-between gap-4 px-4 py-3"><dt class="text-dim">Evictions</dt><dd class="text-right wrap-anywhere">{{ stats.eviction_count }}</dd></div>
   </dl>
-  <h2 class="mb-2 text-sm font-semibold opacity-70">Library cache file</h2>
+  <h2 class="mb-2 text-sm font-semibold text-dim">Library cache file</h2>
   <dl class="settings">
-    <div class="flex justify-between gap-4 px-4 py-3"><dt class="opacity-70">Path</dt><dd class="text-right wrap-anywhere">{{ cache_file_path }}</dd></div>
+    <div class="flex justify-between gap-4 px-4 py-3"><dt class="text-dim">Path</dt><dd class="text-right wrap-anywhere">{{ cache_file_path }}</dd></div>
     {% if cache_file_exists %}
-    <div class="flex justify-between gap-4 px-4 py-3"><dt class="opacity-70">Size</dt><dd class="text-right wrap-anywhere">{{ cache_file_size / 1024 }} KB</dd></div>
-    <div class="flex justify-between gap-4 px-4 py-3"><dt class="opacity-70">Last modified</dt><dd class="text-right wrap-anywhere">{{ cache_file_modified }}</dd></div>
+    <div class="flex justify-between gap-4 px-4 py-3"><dt class="text-dim">Size</dt><dd class="text-right wrap-anywhere">{{ cache_file_size / 1024 }} KB</dd></div>
+    <div class="flex justify-between gap-4 px-4 py-3"><dt class="text-dim">Last modified</dt><dd class="text-right wrap-anywhere">{{ cache_file_modified }}</dd></div>
     {% else %}
-    <div class="flex justify-between gap-4 px-4 py-3"><dt class="opacity-70">Status</dt><dd class="text-right wrap-anywhere">No cache file</dd></div>
+    <div class="flex justify-between gap-4 px-4 py-3"><dt class="text-dim">Status</dt><dd class="text-right wrap-anywhere">No cache file</dd></div>
     {% endif %}
   </dl>
   <div class="mb-6 grid gap-2">
@@ -35,10 +35,10 @@
     <button type="button" data-request="POST /api/cache/clear" data-confirm="Clear the lists in memory?" data-confirm-text="They are built again when needed. The library cache file stays." data-confirm-label="Clear" class="btn btn-lg text-error">Clear lists in memory</button>
   </div>
   {% if !entries.is_empty() %}
-  <h2 class="mb-2 text-sm font-semibold opacity-70">Most used entries</h2>
+  <h2 class="mb-2 text-sm font-semibold text-dim">Most used entries</h2>
   <ol class="settings">
     {% for entry in entries %}
-    <li class="flex justify-between gap-4 px-4 py-3 text-sm"><span class="min-w-0 wrap-anywhere">{{ entry.key }}</span><span class="shrink-0 opacity-70">{{ entry.size_bytes / 1024 }} KB · {{ entry.access_count }}×</span></li>
+    <li class="flex justify-between gap-4 px-4 py-3 text-sm"><span class="min-w-0 wrap-anywhere">{{ entry.key }}</span><span class="shrink-0 text-dim">{{ entry.size_bytes / 1024 }} KB · {{ entry.access_count }}×</span></li>
     {% endfor %}
   </ol>
   {% endif %}
@@ -51,5 +51,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script defer src="/static/js/admin.js?v=2"></script>
+<script defer src="/static/js/admin.js?v=3"></script>
 {% endblock %}

@@ -11,11 +11,11 @@
     <button type="button" id="storage-refresh" class="btn btn-primary" disabled>Refresh</button>
   </div>
   <p id="storage-total" class="text-3xl font-bold tabular-nums">—</p>
-  <p id="storage-summary" class="mb-1 text-sm opacity-70">Loading…</p>
-  <p class="mb-3 text-sm opacity-70">Counts readable archives and image folders, not covers or other files.</p>
+  <p id="storage-summary" class="mb-1 text-sm text-dim">Loading…</p>
+  <p class="mb-3 text-sm text-dim">Counts readable archives and image folders, not covers or other files.</p>
   <p id="storage-error" role="alert" hidden class="alert alert-error alert-soft mb-3"></p>
-  <p id="storage-stale" hidden class="alert alert-warning alert-soft mb-3">This is an earlier measurement. Refresh to update it.</p>
-  <details id="storage-issues" hidden class="mb-3"><summary class="cursor-pointer py-2 text-warning"></summary><ul role="list" class="grid gap-2 text-sm"></ul></details>
+  <p id="storage-stale" hidden class="alert mb-3">This is an earlier measurement. Refresh to update it.</p>
+  <details id="storage-issues" hidden class="mb-3"><summary class="cursor-pointer py-2"></summary><ul role="list" class="grid gap-2 text-sm"></ul></details>
   <div id="storage-list" hidden>
     <search class="flex flex-wrap gap-2 pb-3">
       <label class="input w-full text-base">{% call icon::search() %}
@@ -28,7 +28,7 @@
       </span>
       <button type="button" id="storage-expand" hidden class="btn"></button>
     </search>
-    <p id="storage-none" role="status" hidden class="py-8 text-center opacity-70">No matching titles.</p>
+    <p id="storage-none" role="status" hidden class="py-8 text-center text-dim">No matching titles.</p>
     <ul id="storage-rows" role="list" class="settings"></ul>
     <button type="button" id="storage-more" hidden class="btn btn-lg mb-4 w-full"></button>
   </div>
@@ -37,6 +37,6 @@
 {% endblock %}
 
 {% block scripts %}
-<script defer src="/static/js/admin.js?v=2"></script>
-<script defer src="/static/js/storage.js?v=2"></script>
+<script defer src="/static/js/admin.js?v=3"></script>
+<script defer src="/static/js/storage.js?v=3"></script>
 {% endblock %}

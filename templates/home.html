@@ -19,8 +19,8 @@
   <h2 class="mb-3 text-xl font-bold">Your library is empty</h2>
   <p class="mb-4">Add files to the library folder and they will appear here after the next scan{% if scan_interval > 0 %}, which runs every {{ scan_interval }} minutes{% endif %}.{% if nav.is_admin %} You can also scan now from <a href="/admin" class="link">Admin</a>.{% endif %}</p>
   <dl class="text-sm wrap-anywhere">
-    <dt class="opacity-70">Library folder</dt><dd class="mb-3"><code>{{ library_path }}</code></dd>
-    <dt class="opacity-70">Set it in</dt><dd><code>{{ config_path }}</code></dd>
+    <dt class="text-dim">Library folder</dt><dd class="mb-3"><code>{{ library_path }}</code></dd>
+    <dt class="text-dim">Set it in</dt><dd><code>{{ config_path }}</code></dd>
   </dl>
 </div>
 {% endif %}
@@ -34,8 +34,8 @@
         <img src="{{ entry.cover_url }}" alt="" width="96" height="144"{% if loop.index > 3 %} loading="lazy"{% endif %} class="h-36 w-24 shrink-0 bg-base-300 object-cover">
         <span class="flex min-w-0 flex-1 flex-col py-3 pr-12">
           <span class="line-clamp-2 leading-snug font-semibold">{{ entry.name }}</span>
-          <span class="truncate text-sm opacity-70">{{ entry.title_name }}</span>
-          <span class="mt-auto mb-1 text-sm opacity-70">{{ entry.status() }}</span>
+          <span class="truncate text-sm text-dim">{{ entry.title_name }}</span>
+          <span class="mt-auto mb-1 text-sm text-dim">{{ entry.status() }}</span>
           <progress class="progress progress-primary" value="{{ entry.progress }}" max="{{ entry.pages }}" aria-label="Progress"></progress>
         </span>
       </a>

@@ -7,30 +7,15 @@
   themes: false;
   exclude: rootscrolllock, rootscrollgutter;
 }
-@plugin "daisyui/theme" {
-  name: "mango-dark";
-  default: true;
-  color-scheme: dark;
-  --color-base-100: oklch(18% 0.008 70);
-  --color-base-200: oklch(23% 0.01 70);
-  --color-base-300: oklch(30% 0.012 70);
-  --color-base-content: oklch(94% 0.008 80);
-  --color-primary: oklch(78% 0.16 65);
-  --color-primary-content: oklch(20% 0.04 65);
-  --color-secondary: oklch(72% 0.14 145);
-  --color-secondary-content: oklch(20% 0.04 145);
-  --color-accent: oklch(72% 0.14 145);
-  --color-accent-content: oklch(20% 0.04 145);
-  --color-neutral: oklch(30% 0.012 70);
-  --color-neutral-content: oklch(94% 0.008 80);
-  --color-info: oklch(75% 0.1 230);
-  --color-info-content: oklch(20% 0.04 230);
-  --color-success: oklch(75% 0.14 150);
-  --color-success-content: oklch(20% 0.04 150);
-  --color-warning: oklch(82% 0.15 85);
-  --color-warning-content: oklch(22% 0.05 85);
-  --color-error: oklch(66% 0.19 25);
-  --color-error-content: oklch(98% 0.01 25);
+/* Themes: well-known palettes, each dark and light. The light reds and greens are
+   darkened towards the text color where the original is too pale to read. */
+:root,
+[data-theme] {
+  --color-primary-content: var(--color-base-100);
+  --color-neutral: var(--color-base-300);
+  --color-neutral-content: var(--color-base-content);
+  --color-success-content: var(--color-base-100);
+  --color-error-content: var(--color-base-100);
   --radius-selector: 1rem;
   --radius-field: 0.75rem;
   --radius-box: 1rem;
@@ -40,38 +25,106 @@
   --depth: 0;
   --noise: 0;
 }
-
-@plugin "daisyui/theme" {
-  name: "mango-light";
+/* Catppuccin Mocha, https://catppuccin.com/palette */
+:root,
+[data-theme="catppuccin-dark"] {
+  color-scheme: dark;
+  --color-base-100: #181825;
+  --color-base-200: #1e1e2e;
+  --color-base-300: #313244;
+  --color-base-content: #cdd6f4;
+  --color-primary: #cba6f7;
+  --color-success: #a6e3a1;
+  --color-error: #f38ba8;
+  --dim: 70%;
+}
+/* Catppuccin Latte */
+[data-theme="catppuccin-light"] {
   color-scheme: light;
-  --color-base-100: oklch(98.5% 0.004 80);
-  --color-base-200: oklch(95% 0.006 80);
-  --color-base-300: oklch(89% 0.008 80);
-  --color-base-content: oklch(25% 0.015 70);
-  --color-primary: oklch(55% 0.14 50);
-  --color-primary-content: oklch(98.5% 0.01 65);
-  --color-secondary: oklch(72% 0.14 145);
-  --color-secondary-content: oklch(20% 0.04 145);
-  --color-accent: oklch(72% 0.14 145);
-  --color-accent-content: oklch(20% 0.04 145);
-  --color-neutral: oklch(89% 0.008 80);
-  --color-neutral-content: oklch(25% 0.015 70);
-  --color-info: oklch(75% 0.1 230);
-  --color-info-content: oklch(20% 0.04 230);
-  --color-success: oklch(75% 0.14 150);
-  --color-success-content: oklch(20% 0.04 150);
-  --color-warning: oklch(82% 0.15 85);
-  --color-warning-content: oklch(22% 0.05 85);
-  --color-error: oklch(52% 0.19 25);
-  --color-error-content: oklch(98% 0.01 25);
-  --radius-selector: 1rem;
-  --radius-field: 0.75rem;
-  --radius-box: 1rem;
-  --size-selector: 0.25rem;
-  --size-field: 0.25rem;
-  --border: 1px;
-  --depth: 0;
-  --noise: 0;
+  --color-base-100: #eff1f5;
+  --color-base-200: #e6e9ef;
+  --color-base-300: #ccd0da;
+  --color-base-content: #4c4f69;
+  --color-primary: #8839ef;
+  --color-success: color-mix(in oklab, #40a02b 35%, #4c4f69);
+  --color-error: color-mix(in oklab, #d20f39 90%, #4c4f69);
+  --dim: 85%;
+}
+/* Gruvbox, https://github.com/morhetz/gruvbox */
+[data-theme="gruvbox-dark"] {
+  color-scheme: dark;
+  --color-base-100: #1d2021;
+  --color-base-200: #282828;
+  --color-base-300: #3c3836;
+  --color-base-content: #ebdbb2;
+  --color-primary: #fe8019;
+  --color-success: #b8bb26;
+  --color-error: color-mix(in oklab, #fb4934 88%, #ebdbb2);
+  --dim: 70%;
+}
+/* Gruvbox light */
+[data-theme="gruvbox-light"] {
+  color-scheme: light;
+  --color-base-100: #fbf1c7;
+  --color-base-200: #f2e5bc;
+  --color-base-300: #ebdbb2;
+  --color-base-content: #3c3836;
+  --color-primary: #af3a03;
+  --color-success: color-mix(in oklab, #79740e 80%, #3c3836);
+  --color-error: #9d0006;
+  --dim: 85%;
+}
+/* Rosé Pine, https://rosepinetheme.com/palette */
+[data-theme="rose-pine-dark"] {
+  color-scheme: dark;
+  --color-base-100: #191724;
+  --color-base-200: #1f1d2e;
+  --color-base-300: #26233a;
+  --color-base-content: #e0def4;
+  --color-primary: #ebbcba;
+  --color-success: #9ccfd8;
+  --color-error: #eb6f92;
+  --dim: 70%;
+}
+/* Rosé Pine Dawn */
+[data-theme="rose-pine-light"] {
+  color-scheme: light;
+  --color-base-100: #faf4ed;
+  --color-base-200: #f2e9e1;
+  --color-base-300: #dfdad9;
+  --color-base-content: #464261;
+  --color-primary: #286983;
+  --color-success: #286983;
+  --color-error: color-mix(in oklab, #b4637a 65%, #464261);
+  --dim: 85%;
+}
+/* Dracula, https://draculatheme.com/spec */
+[data-theme="dracula-dark"] {
+  color-scheme: dark;
+  --color-base-100: #21222c;
+  --color-base-200: #282a36;
+  --color-base-300: #44475a;
+  --color-base-content: #f8f8f2;
+  --color-primary: #bd93f9;
+  --color-success: #50fa7b;
+  --color-error: color-mix(in oklab, #ff5555 85%, #f8f8f2);
+  --dim: 70%;
+}
+/* Alucard, the light Dracula */
+[data-theme="dracula-light"] {
+  color-scheme: light;
+  --color-base-100: #fffbeb;
+  --color-base-200: #ece9df;
+  --color-base-300: #cfcfde;
+  --color-base-content: #1f1f1f;
+  --color-primary: #644ac9;
+  --color-success: #14710a;
+  --color-error: color-mix(in oklab, #cb3a2a 85%, #1f1f1f);
+  --dim: 85%;
+}
+
+@utility text-dim {
+  color: color-mix(in oklab, var(--color-base-content) var(--dim), var(--color-base-100));
 }
 
 body {
@@ -371,6 +424,35 @@ dialog::backdrop {
   .row-cards > li {
     width: 10rem;
   }
+}
+
+/* Choices in the theme picker, each in its own colors */
+.palette {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 3rem;
+  padding: 0 0.75rem;
+  border: 2px solid var(--color-base-300);
+  border-radius: var(--radius-field);
+  background: var(--color-base-100);
+  color: var(--color-base-content);
+  cursor: pointer;
+}
+.palette:has(:checked) {
+  border-color: var(--color-primary);
+}
+.palette:has(:focus-visible) {
+  outline: 2px solid var(--color-base-content);
+  outline-offset: 2px;
+}
+.palette input {
+  accent-color: var(--color-primary);
+}
+.palette-dot {
+  width: 0.875rem;
+  height: 0.875rem;
+  border-radius: 50%;
 }
 
 .settings {

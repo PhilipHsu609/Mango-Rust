@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="mango-dark">
+<html lang="en" data-theme="catppuccin-dark">
 
 <head>
   <meta charset="utf-8">
@@ -7,13 +7,13 @@
   <meta name="description" content="Mango - Manga Server and Web Reader">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   {% include "partials/theme.html" %}
-  <link rel="stylesheet" href="/static/dist/css/app.css?v=3">
+  <link rel="stylesheet" href="/static/dist/css/app.css?v=4">
   <link rel="expect" href="#first-screen" blocking="render">
   <link rel="icon" href="/static/favicon.ico">
   <link rel="apple-touch-icon" href="/static/img/icons/apple-touch-icon.png">
   <link rel="manifest" href="/static/manifest.json">
   <script defer src="/static/js/sheet.js?v=2"></script>
-  <script defer src="/static/js/app.js?v=2"></script>
+  <script defer src="/static/js/app.js?v=3"></script>
   {% block scripts %}{% endblock %}
 </head>
 
@@ -41,6 +41,7 @@
       {% include "partials/sheet-grip.html" %}
       <div class="sheet-body">
         <h1 id="account-title" class="mb-2 text-lg font-semibold">Account</h1>
+        {% include "partials/theme-picker.html" %}
         <ul class="menu w-full p-0 text-base">
           <li><a href="/change-password" class="py-3">Change password</a></li>
           <li><a href="/logout" class="py-3">Log out</a></li>

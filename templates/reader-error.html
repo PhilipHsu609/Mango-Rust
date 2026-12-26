@@ -6,7 +6,7 @@
 <div class="mx-auto max-w-xl px-4 py-16">
   <h1 class="mb-4 text-xl font-bold">This entry cannot be opened</h1>
   <p class="alert alert-error alert-soft mb-3 block wrap-anywhere">{{ err_msg }}</p>
-  <p class="mb-6 text-sm wrap-anywhere opacity-70">{{ entry_path }}</p>
+  <p class="mb-6 text-sm wrap-anywhere text-dim">{{ entry_path }}</p>
   <div class="flex flex-wrap gap-2">
     <a href="{{ exit_url }}" data-back class="btn btn-primary btn-lg flex-1">Go back</a>
     {% if let Some(url) = next_entry_url %}<a href="{{ url }}" class="btn btn-lg flex-1">Next entry</a>{% endif %}

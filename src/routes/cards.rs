@@ -141,7 +141,7 @@ pub fn title_cover(title: &Title, info: &TitleInfo) -> String {
     if !info.cover_url.is_empty() {
         return info.cover_url.clone();
     }
-    let Some(entry) = title.entries.first() else {
+    let Some(entry) = title.entries.iter().find(|entry| entry.err_msg.is_none()) else {
         return NO_COVER.to_string();
     };
     info.entry_cover_url

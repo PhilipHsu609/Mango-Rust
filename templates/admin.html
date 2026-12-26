@@ -7,34 +7,27 @@
   <h1 class="py-4 text-xl font-bold">Admin</h1>
   <p id="page-message" role="alert" hidden class="alert alert-error alert-soft mb-3"></p>
 
-  <h2 class="mb-2 text-sm font-semibold opacity-70">Library</h2>
+  <h2 class="mb-2 text-sm font-semibold text-dim">Library</h2>
   <ul role="list" class="settings">
-    <li><button type="button" id="scan" class="flex min-h-14 w-full items-center justify-between gap-3 px-4 text-left hover:bg-base-300">Scan for new files <span role="status" class="text-sm opacity-70"></span></button></li>
-    <li><button type="button" id="thumbnails" class="flex min-h-14 w-full items-center justify-between gap-3 px-4 text-left hover:bg-base-300">Generate thumbnails <span role="status" class="text-sm opacity-70"></span></button></li>
-    <li><a href="/admin/storage" class="flex min-h-14 w-full items-center justify-between gap-3 px-4 text-left hover:bg-base-300">Storage{% if let Some(total) = storage_total %} <span class="text-sm opacity-70">{{ total }}</span>{% endif %}</a></li>
+    <li><button type="button" id="scan" class="flex min-h-14 w-full items-center justify-between gap-3 px-4 text-left hover:bg-base-300">Scan for new files <span role="status" class="text-sm text-dim"></span></button></li>
+    <li><button type="button" id="thumbnails" class="flex min-h-14 w-full items-center justify-between gap-3 px-4 text-left hover:bg-base-300">Generate thumbnails <span role="status" class="text-sm text-dim"></span></button></li>
+    <li><a href="/admin/storage" class="flex min-h-14 w-full items-center justify-between gap-3 px-4 text-left hover:bg-base-300">Storage{% if let Some(total) = storage_total %} <span class="text-sm text-dim">{{ total }}</span>{% endif %}</a></li>
     <li><a href="/admin/missing" class="flex min-h-14 w-full items-center justify-between gap-3 px-4 text-left hover:bg-base-300">Missing items{% if missing_count > 0 %} <span class="badge badge-primary">{{ missing_count }}</span>{% endif %}</a></li>
   </ul>
 
-  <fieldset class="mb-6">
-    <legend class="mb-2 text-sm font-semibold opacity-70">Theme</legend>
-    <div class="join w-full">
-      <input type="radio" name="theme" value="dark" aria-label="Dark" class="btn btn-lg join-item flex-1 text-base">
-      <input type="radio" name="theme" value="light" aria-label="Light" class="btn btn-lg join-item flex-1 text-base">
-      <input type="radio" name="theme" value="system" aria-label="System" class="btn btn-lg join-item flex-1 text-base">
-    </div>
-  </fieldset>
+  {% include "partials/theme-picker.html" %}
 
-  <h2 class="mb-2 text-sm font-semibold opacity-70">Accounts</h2>
+  <h2 class="mb-2 text-sm font-semibold text-dim">Accounts</h2>
   <ul role="list" class="settings">
     <li><a href="/admin/user" class="flex min-h-14 w-full items-center justify-between gap-3 px-4 text-left hover:bg-base-300">Users</a></li>
     <li><a href="/change-password" class="flex min-h-14 w-full items-center justify-between gap-3 px-4 text-left hover:bg-base-300">Change your password</a></li>
     <li><a href="/logout" class="flex min-h-14 w-full items-center justify-between gap-3 px-4 text-left hover:bg-base-300">Log out</a></li>
   </ul>
-  <p class="py-2 text-center text-sm opacity-70">Mango v{{ version }}</p>
+  <p class="py-2 text-center text-sm text-dim">Mango v{{ version }}</p>
   <span id="first-screen"></span>
 </div>
 {% endblock %}
 
 {% block scripts %}
-<script defer src="/static/js/admin.js?v=2"></script>
+<script defer src="/static/js/admin.js?v=3"></script>
 {% endblock %}

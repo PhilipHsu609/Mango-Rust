@@ -56,7 +56,7 @@
 	};
 	const issueRows = issues => issues.map(issue => element('li', '',
 		element('strong', '', issueLabel(issue)), ' ',
-		element('span', 'wrap-anywhere opacity-70', `${issue.path || 'Library root'}: ${issue.message}`)));
+		element('span', 'wrap-anywhere text-dim', `${issue.path || 'Library root'}: ${issue.message}`)));
 
 	const compare = (a, b) => {
 		// Unknown sizes always come last, not next to files of zero bytes.
@@ -86,12 +86,12 @@
 		const link = element('a', 'link link-hover wrap-anywhere', title.name);
 		link.href = `/book/${encodeURIComponent(title.id)}`;
 		const entries = plural(title.entry_count, 'entry', 'entries');
-		const details = element('div', 'text-sm wrap-anywhere opacity-70',
+		const details = element('div', 'text-sm wrap-anywhere text-dim',
 			title.path && title.path !== title.name ? `${title.path} · ${entries}` : entries);
 		const text = element('div', 'min-w-0 flex-1 py-2.5', link, details);
 		if (title.issues.length) {
 			text.append(element('details', 'text-sm',
-				element('summary', 'cursor-pointer py-1 text-warning', issueSummary(title.issues)),
+				element('summary', 'cursor-pointer py-1', issueSummary(title.issues)),
 				element('ul', 'grid gap-1', ...issueRows(title.issues))));
 		}
 		const amount = element('div', 'w-24 shrink-0 py-2.5 text-right text-sm tabular-nums', size(title));

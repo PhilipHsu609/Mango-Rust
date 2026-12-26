@@ -2,7 +2,7 @@
   <img src="{{ entry.cover_url }}" alt="" width="56" height="84" class="h-21 w-14 shrink-0 rounded bg-base-300 object-cover">
   <div class="min-w-0">
     <h1 id="options-name" class="leading-snug font-semibold">{{ entry.name }}</h1>
-    <p class="text-sm opacity-70">{{ entry.title_name }}</p>
+    <p class="text-sm text-dim">{{ entry.title_name }}</p>
     <ul role="list" aria-label="Details" class="mt-1 flex flex-wrap gap-1">
       {% for label in entry.labels %}<li class="badge badge-soft badge-sm">{{ label }}</li>{% endfor %}
       {% if entry.error.is_none() %}<li class="badge badge-soft badge-sm">{{ entry.page_count() }}</li>{% endif %}
@@ -35,4 +35,4 @@
   </div>
 </div>
 {% endif %}
-<p class="mt-3 text-xs wrap-anywhere opacity-60">{{ entry.path }}</p>
+<p class="mt-3 text-xs wrap-anywhere text-dim">{{ entry.path }}</p>

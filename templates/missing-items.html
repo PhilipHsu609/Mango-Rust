@@ -12,14 +12,14 @@
   <p id="page-message" role="alert" hidden class="alert alert-error alert-soft mb-3"></p>
 
   {% if items.is_empty() %}
-  <p class="py-16 text-center opacity-70">Nothing is missing.</p>
+  <p class="py-16 text-center text-dim">Nothing is missing.</p>
   {% else %}
   <p class="mb-3">These were in the library, but their files are gone. To keep them, put the files back and scan again. Otherwise remove them from the database; no files are touched.</p>
   <button type="button" data-request="DELETE /api/admin/titles/missing|DELETE /api/admin/entries/missing" data-confirm="Remove all missing items?" data-confirm-text="Their tags, thumbnails and other saved data are deleted from the database. Library files are not touched." data-confirm-label="Remove all" class="btn btn-lg mb-4 w-full text-error">Remove all {{ items.len() }}</button>
   <ul role="list" class="settings">
     {% for item in items %}
     <li class="flex items-center">
-      <span class="min-w-0 flex-1 px-4 py-3"><span class="block text-sm opacity-70">{{ item.kind }}</span><span class="wrap-anywhere">{{ item.path }}</span></span>
+      <span class="min-w-0 flex-1 px-4 py-3"><span class="block text-sm text-dim">{{ item.kind }}</span><span class="wrap-anywhere">{{ item.path }}</span></span>
       <button type="button" data-request="DELETE {{ item.url }}" aria-label="Remove {{ item.path }}" class="btn btn-ghost h-14 text-error">Remove</button>
     </li>
     {% endfor %}
@@ -34,5 +34,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script defer src="/static/js/admin.js?v=2"></script>
+<script defer src="/static/js/admin.js?v=3"></script>
 {% endblock %}

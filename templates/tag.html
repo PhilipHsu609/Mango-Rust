@@ -17,7 +17,7 @@
   <button type="button" data-open-sheet="sort-sheet" aria-label="Sort" class="btn btn-square">{% call icon::sort() %}</button>
 </search>
 <div class="px-3 md:px-6">
-  <p id="search-status" role="status" class="mb-3 text-sm opacity-70" hidden></p>
+  <p id="search-status" role="status" class="mb-3 text-sm text-dim" hidden></p>
   <ul id="titles" role="list" class="card-grid" data-sort-in-address>
     {% for title in titles %}{% call cards::title_card(title, "", loop.index <= 12) %}{% endfor %}
   </ul>

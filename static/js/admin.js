@@ -114,13 +114,4 @@ const scanLibrary = async onProgress => {
 		});
 		follow();
 	}
-
-	const themes = document.querySelectorAll('[name="theme"]');
-	themes.forEach(theme => {
-		theme.checked = theme.value === (localStorage.getItem('theme') ?? 'dark');
-		theme.addEventListener('change', () => {
-			localStorage.setItem('theme', theme.value);
-			applyTheme();
-		});
-	});
 })();

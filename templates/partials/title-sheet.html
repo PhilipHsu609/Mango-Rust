@@ -3,7 +3,7 @@
 <div class="mb-3 flex items-start gap-2">
   <div class="min-w-0 flex-1">
     <h1 id="title-sheet-name" class="line-clamp-2 text-lg leading-tight font-bold">{{ title.name }}</h1>
-    <p class="text-sm opacity-70">{{ title.summary() }}</p>
+    <p class="text-sm text-dim">{{ title.summary() }}</p>
   </div>
   <a href="/book/{{ title.id }}" class="btn btn-ghost -mt-1 -mr-2 shrink-0">Open page{% call icon::next() %}</a>
 </div>

@@ -18,7 +18,7 @@
     <a href="/library" data-back aria-label="Back" class="btn btn-ghost -ml-2 size-11 p-0">{% call icon::back() %}</a>
     <div class="min-w-0 flex-1 pt-1.5">
       <h1 class="text-xl leading-tight font-bold text-balance md:text-3xl">{{ title.name }}</h1>
-      <p class="text-sm opacity-70">{{ title.summary() }}</p>
+      <p class="text-sm text-dim">{{ title.summary() }}</p>
       {% if !tags.is_empty() %}
       <ul role="list" aria-label="Tags" class="mt-2 flex flex-wrap gap-1.5">
         {% for tag in tags %}<li><a href="/tags/{{ tag.encoded }}" class="badge badge-soft">{{ tag.name }}</a></li>{% endfor %}

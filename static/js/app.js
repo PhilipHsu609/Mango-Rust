@@ -59,6 +59,18 @@ const send = async (method, url, body) => {
 		history.replaceState(history.state, '', location.pathname + location.hash);
 	}
 
+	// ---------- theme picker ----------
+
+	const saved = { palette: localStorage.getItem('palette') ?? 'catppuccin', theme: localStorage.getItem('theme') ?? 'dark' };
+	document.querySelectorAll('[name="palette"], [name="theme"]').forEach(choice => {
+		choice.checked = choice.value === saved[choice.name];
+		choice.addEventListener('change', () => {
+			localStorage.setItem(choice.name, choice.value);
+			applyTheme();
+		});
+	});
+	applyTheme();
+
 	// ---------- title sheet ----------
 
 	// The open title is part of the address (#title=ID), so Back closes the sheet

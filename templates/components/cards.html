@@ -18,7 +18,7 @@
     {% if entry.started() %}<span class="sr-only">{{ entry.status() }}</span>{% else if entry.finished() %}<span class="sr-only">Read</span>{% endif %}
   </a>
   <div class="flex min-h-6 items-center justify-between">
-    <span class="truncate text-xs opacity-70">{% if with_title %}{{ entry.title_name }}{% else %}{{ entry.detail() }}{% endif %}</span>
+    <span class="truncate text-xs text-dim">{% if with_title %}{{ entry.title_name }}{% else %}{{ entry.detail() }}{% endif %}</span>
     {% if with_options %}
     <button type="button" data-options="/book/{{ entry.title_id }}/{{ entry.id }}/options" aria-label="Options for {{ entry.name }}" class="btn btn-ghost -mr-2 size-11 p-0">{% call icon::dots() %}</button>
     {% endif %}
@@ -35,7 +35,7 @@
       {% if title.items > 1 %}<span class="cover-count">{{ title.items }}<span class="sr-only"> entries</span></span>{% endif %}
     </span>
     <span class="card-name">{{ title.name }}</span>
-    {% if note != "" %}<span class="block truncate text-xs opacity-70">{{ note }}</span>{% endif %}
+    {% if note != "" %}<span class="block truncate text-xs text-dim">{{ note }}</span>{% endif %}
   </a>
 </li>
 {% endmacro %}

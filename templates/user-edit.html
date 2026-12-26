@@ -18,7 +18,7 @@
       <input id="new-password" name="password" type="password"{% if new_user %} required{% endif %} minlength="6" autocomplete="new-password" aria-describedby="password-help">
       {% include "partials/password-toggle.html" %}
     </div>
-    <p id="password-help" class="mb-4 text-sm opacity-70">At least 6 characters.{% if !new_user %} Leave empty to keep the current password.{% endif %}</p>
+    <p id="password-help" class="mb-4 text-sm text-dim">At least 6 characters.{% if !new_user %} Leave empty to keep the current password.{% endif %}</p>
     <div class="mb-6 flex min-h-12 items-center gap-3">
       <input id="admin" name="admin" type="checkbox"{% if is_admin %} checked{% endif %} class="toggle toggle-primary">
       <label for="admin" class="py-3">Administrator</label>
