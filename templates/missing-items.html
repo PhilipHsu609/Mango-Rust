@@ -1,46 +1,38 @@
-{% extends "base.html" %}
+{% extends "app.html" %}
+{% import "components/icons.html" as icon %}
 
-{% block title %}Missing Items{% endblock %}
+{% block title %}Missing items{% endblock %}
 
 {% block content %}
-<div x-data="component()" x-init="load()" x-cloak x-show="!loading">
-  <p x-show="empty" class="uk-text-lead uk-text-center">No missing items found.</p>
-  <div x-show="!empty">
-    <p>The following items were present in your library, but now we can't find them anymore. If you deleted them mistakenly, try to recover the files or folders, put them back to where they were, and rescan the library. Otherwise, you can safely delete them and the associated metadata using the buttons below to free up database space.</p>
-    <button class="uk-button uk-button-danger" @click="rmAll()">Delete All</button>
-    <table class="uk-table uk-table-striped uk-overflow-auto">
-      <thead>
-        <tr>
-          <th>Type</th>
-          <th>Relative Path</th>
-          <th>ID</th>
-          <th>Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        <template x-for="title in titles" :key="title">
-          <tr :id="`title-${title.id}`">
-            <td>Title</td>
-            <td x-text="title.path"></td>
-            <td x-text="title.id.replace(/-/g, '')"></td>
-            <td><a href="#" @click.prevent="rm($event)" uk-icon="trash" aria-label="Delete"></a></td>
-          </tr>
-        </template>
-        <template x-for="entry in entries" :key="entry">
-          <tr :id="`entry-${entry.id}`">
-            <td>Entry</td>
-            <td x-text="entry.path"></td>
-            <td x-text="entry.id.replace(/-/g, '')"></td>
-            <td><a href="#" @click.prevent="rm($event)" uk-icon="trash" aria-label="Delete"></a></td>
-          </tr>
-        </template>
-      </tbody>
-    </table>
+<div class="mx-auto max-w-2xl px-3 pt-safe md:px-6">
+  <div class="flex items-center gap-1 py-3">
+    <a href="/admin" data-back aria-label="Back" class="btn btn-ghost -ml-2 size-11 p-0">{% call icon::back() %}</a>
+    <h1 class="min-w-0 flex-1 text-xl leading-tight font-bold wrap-anywhere">Missing items</h1>
   </div>
+  <p id="page-message" role="alert" hidden class="alert alert-error alert-soft mb-3"></p>
+
+  {% if items.is_empty() %}
+  <p class="py-16 text-center text-dim">Nothing is missing.</p>
+  {% else %}
+  <p class="mb-3">These were in the library, but their files are gone. To keep them, put the files back and scan again. Otherwise remove them from the database; no files are touched.</p>
+  <button type="button" data-request="DELETE /api/admin/titles/missing|DELETE /api/admin/entries/missing" data-confirm="Remove all missing items?" data-confirm-text="Their tags, thumbnails and other saved data are deleted from the database. Library files are not touched." data-confirm-label="Remove all" class="btn btn-lg mb-4 w-full text-error">Remove all {{ items.len() }}</button>
+  <ul role="list" class="settings">
+    {% for item in items %}
+    <li class="flex items-center">
+      <span class="min-w-0 flex-1 px-4 py-3"><span class="block text-sm text-dim">{{ item.kind }}</span><span class="wrap-anywhere">{{ item.path }}</span></span>
+      <button type="button" data-request="DELETE {{ item.url }}" aria-label="Remove {{ item.path }}" class="btn btn-ghost h-14 text-error">Remove</button>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <span id="first-screen"></span>
 </div>
 {% endblock %}
 
+{% block sheets %}
+{% include "partials/confirm-sheet.html" %}
+{% endblock %}
+
 {% block scripts %}
-<script src="/static/js/alert.js"></script>
-<script src="/static/js/missing-items.js"></script>
+<script defer src="/static/js/admin.js?v=3"></script>
 {% endblock %}

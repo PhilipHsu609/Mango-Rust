@@ -191,11 +191,34 @@ pub async fn delete_all_missing_entries(
 #[template(path = "missing-items.html")]
 struct MissingItemsTemplate {
     nav: crate::routes::presentation::NavigationState,
+    items: Vec<MissingItemRow>,
+}
+
+struct MissingItemRow {
+    kind: &'static str,
+    path: String,
+    /// The API address that removes the record.
+    url: String,
 }
 
 /// GET /admin/missing - Missing items management page.
-pub async fn missing_items_page(AdminOnly(_username): AdminOnly) -> Result<Html<String>> {
+pub async fn missing_items_page(
+    State(state): State<AppState>,
+    AdminOnly(_username): AdminOnly,
+) -> Result<Html<String>> {
+    let titles = state.storage.get_missing_titles().await?;
+    let entries = state.storage.get_missing_entries().await?;
+    let row = |kind, api: &str, item: crate::storage::MissingItem| MissingItemRow {
+        kind,
+        url: format!("/api/admin/{api}/missing/{}", item.id),
+        path: item.path,
+    };
+    let titles = titles.into_iter().map(|item| row("Title", "titles", item));
+    let entries = entries
+        .into_iter()
+        .map(|item| row("Entry", "entries", item));
     let template = MissingItemsTemplate {
+        items: titles.chain(entries).collect(),
         nav: crate::routes::presentation::NavigationState::admin().with_admin(true),
     };
 

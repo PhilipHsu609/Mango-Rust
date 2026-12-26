@@ -1,86 +1,63 @@
-{% extends "base.html" %}
-{% import "components/card.html" as card %}
-{% import "components/entry-modal.html" as modal %}
-{% import "components/dots.html" as dots %}
+{% extends "app.html" %}
+{% import "components/cards.html" as cards %}
+{% import "components/icons.html" as icon %}
 
 {% block title %}Home{% endblock %}
 
+{% macro row_card(item) %}
+{% match item %}
+{% when HomeCard::Entry with (entry) %}{% call cards::entry_card(entry, true, false, false) %}
+{% when HomeCard::NewEntries with (title, new) %}{% let note = format!("{new} new entries") %}{% call cards::title_card(title, note, false) %}
+{% when HomeCard::Title with (title) %}{% call cards::title_card(title, "", false) %}
+{% endmatch %}
+{% endmacro %}
+
 {% block content %}
-{% if new_user && empty_library %}
-
-  <div class="uk-container uk-text-center">
-    <i class="fas fa-plus" style="font-size: 80px;"></i>
-    <h2>Add your first manga</h2>
-    <p style="margin-bottom: 40px;">We can't find any files yet. Add some to your library and they'll appear here.</p>
-    <dl class="uk-description-list">
-      <dt style="font-weight: 500;">Current library path</dt>
-      <dd><code>{{ library_path }}</code></dd>
-      <dt style="font-weight: 500;">Want to change your library path?</dt>
-      <dd>Update <code>config.yml</code> located at: <code>{{ config_path }}</code></dd>
-      <dt style="font-weight: 500;">Can't see your files yet?</dt>
-      <dd>
-      You must wait {{ scan_interval }} minutes for the library scan to complete
-      {% if nav.is_admin %}
-        , or manually re-scan from <a href="/admin">Admin</a>
-      {% endif %}.
-      </dd>
-    </dl>
-  </div>
-
-{% else if new_user && !empty_library %}
-
-  <div class="uk-container uk-text-center">
-    <i class="fas fa-book-open" style="font-size: 80px;"></i>
-    <h2>Read your first manga</h2>
-    <p>Once you start reading, Mango will remember where you left off
-    and show your entries here.</p>
-    <a href="/library" class="uk-button uk-button-default">View library</a>
-  </div>
-
-{% else if !new_user && !empty_library %}
-
-  {% if continue_reading.len() == 0 && recently_added.len() == 0 %}
-    <div class="uk-container uk-text-center">
-      <img src="/static/img/banner.png" style="max-width: 400px; padding: 0 20px;">
-      <p>A self-hosted manga server and reader</p>
-      <a href="/library" class="uk-button uk-button-default">View library</a>
-    </div>
-  {% endif %}
-
-  {% if continue_reading.len() > 0 %}
-    <h2 class="uk-title home-headings">Continue Reading</h2>
-    <div class="uk-child-width-1-4@m uk-child-width-1-2" uk-grid>
-      {% for cr in continue_reading %}
-        {% call card::render_card(cr.entry, cr.percentage, "home", nav.is_admin) %}
-      {% endfor %}
-    </div>
-  {% endif %}
-
-  {% if start_reading.len() > 0 %}
-    <h2 class="uk-title home-headings">Start Reading</h2>
-    <div class="uk-child-width-1-4@m uk-child-width-1-2" uk-grid>
-      {% for t in start_reading %}
-        {% call card::render_card(t, 0.0, "home", nav.is_admin) %}
-      {% endfor %}
-    </div>
-  {% endif %}
-
-  {% if recently_added.len() > 0 %}
-    <h2 class="uk-title home-headings">Recently Added</h2>
-    <div class="uk-child-width-1-4@m uk-child-width-1-2" uk-grid>
-      {% for ra in recently_added %}
-        {% call card::render_card(ra.item, ra.percentage, "home", nav.is_admin) %}
-      {% endfor %}
-    </div>
-  {% endif %}
-
-  {% call modal::render_entry_modal("home", nav.is_admin) %}
-
+<h1 class="sr-only">Home</h1>
+{% if empty_library %}
+<div class="mx-auto max-w-md px-4 py-16">
+  <h2 class="mb-3 text-xl font-bold">Your library is empty</h2>
+  <p class="mb-4">Add files to the library folder and they will appear here after the next scan{% if scan_interval > 0 %}, which runs every {{ scan_interval }} minutes{% endif %}.{% if nav.is_admin %} You can also scan now from <a href="/admin" class="link">Admin</a>.{% endif %}</p>
+  <dl class="text-sm wrap-anywhere">
+    <dt class="text-dim">Library folder</dt><dd class="mb-3"><code>{{ library_path }}</code></dd>
+    <dt class="text-dim">Set it in</dt><dd><code>{{ config_path }}</code></dd>
+  </dl>
+</div>
+{% endif %}
+{% if !continue_reading.is_empty() %}
+<section aria-labelledby="continue-title" class="home-row">
+  <h2 id="continue-title">Continue reading</h2>
+  <ul role="list" class="row-scroller">
+    {% for entry in continue_reading %}
+    <li class="relative flex w-[82vw] max-w-sm shrink-0 snap-start overflow-hidden rounded-box bg-base-200">
+      <a href="/reader/{{ entry.title_id }}/{{ entry.id }}" class="flex min-w-0 flex-1 gap-3">
+        <img src="{{ entry.cover_url }}" alt="" width="96" height="144"{% if loop.index > 3 %} loading="lazy"{% endif %} class="h-36 w-24 shrink-0 bg-base-300 object-cover">
+        <span class="flex min-w-0 flex-1 flex-col py-3 pr-12">
+          <span class="line-clamp-2 leading-snug font-semibold">{{ entry.name }}</span>
+          <span class="truncate text-sm text-dim">{{ entry.title_name }}</span>
+          <span class="mt-auto mb-1 text-sm text-dim">{{ entry.status() }}</span>
+          <progress class="progress progress-primary" value="{{ entry.progress }}" max="{{ entry.pages }}" aria-label="Progress"></progress>
+        </span>
+      </a>
+      <button type="button" data-options="/book/{{ entry.title_id }}/{{ entry.id }}/options" aria-label="Options for {{ entry.name }}" class="btn btn-ghost absolute top-1 right-1 size-11 p-0">{% call icon::dots() %}</button>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if !recently_added.is_empty() %}
+<section aria-labelledby="recent-title" class="home-row">
+  <h2 id="recent-title">Recently added</h2>
+  <ul role="list" class="row-scroller row-cards">{% for item in recently_added %}{% call row_card(item) %}{% endfor %}</ul>
+</section>
+{% endif %}
+<span id="first-screen"></span>
+{% if !start_reading.is_empty() %}
+<section aria-labelledby="start-title" class="home-row">
+  <h2 id="start-title">Not started yet</h2>
+  <ul role="list" class="row-scroller row-cards">{% for item in start_reading %}{% call row_card(item) %}{% endfor %}</ul>
+</section>
 {% endif %}
 {% endblock %}
 
-{% block scripts %}
-{% call dots::render_dots() %}
-<script src="/static/js/alert.js"></script>
-<script src="/static/js/title.js"></script>
-{% endblock %}
+{% block sheets %}{% include "partials/shared-sheets.html" %}{% endblock %}

@@ -1,0 +1,27 @@
+<h1 id="options-name" class="mb-2 text-lg leading-snug font-semibold">{{ name }}</h1>
+<p data-message role="alert" class="alert alert-error my-2" hidden></p>
+<ul role="list" data-section="menu" class="menu w-full p-0 text-base">
+  <li><button type="button" data-select="start" class="py-3">Select entries</button></li>
+  <li><button type="button" data-progress="/api/progress/{{ edit.title_id }}/1" class="py-3">Mark all as read</button></li>
+  <li><button type="button" data-progress="/api/progress/{{ edit.title_id }}/0" class="py-3">Mark all as unread</button></li>
+  {% if is_admin %}
+  <li><button type="button" data-show="tags" class="py-3">Edit tags</button></li>
+  <li><button type="button" data-show="edit" class="py-3">Edit name or cover</button></li>
+  {% endif %}
+</ul>
+{% if is_admin %}
+{% include "partials/edit-form.html" %}
+<div data-section="tags" data-tags="/api/admin/tags/{{ edit.title_id }}/" hidden>
+  <ul role="list" aria-label="Tags" class="mb-4 flex flex-wrap gap-2">
+    {% for tag in tags %}<li><button type="button" data-remove-tag="{{ tag }}" aria-label="Remove tag {{ tag }}" class="btn btn-soft">{{ tag }}<span aria-hidden="true">✕</span></button></li>{% endfor %}
+  </ul>
+  <form data-add-tag class="flex items-end gap-2">
+    <div class="flex-1">
+      <label for="new-tag" class="mb-1 block">New tag</label>
+      <input id="new-tag" name="tag" type="text" list="known-tags" required autocomplete="off" autocapitalize="none" class="input input-lg w-full text-base">
+      <datalist id="known-tags">{% for tag in all_tags %}<option value="{{ tag }}"></option>{% endfor %}</datalist>
+    </div>
+    <button type="submit" class="btn btn-primary btn-lg">Add</button>
+  </form>
+</div>
+{% endif %}

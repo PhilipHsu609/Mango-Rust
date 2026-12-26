@@ -1,0 +1,13 @@
+{% import "components/cards.html" as cards %}
+{% import "components/icons.html" as icon %}
+<div class="mb-3 flex items-start gap-2">
+  <div class="min-w-0 flex-1">
+    <h1 id="title-sheet-name" class="line-clamp-2 text-lg leading-tight font-bold">{{ title.name }}</h1>
+    <p class="text-sm text-dim">{{ title.summary() }}</p>
+  </div>
+  <a href="/book/{{ title.id }}" class="btn btn-ghost -mt-1 -mr-2 shrink-0">Open page{% call icon::next() %}</a>
+</div>
+<ul role="list" class="grid grid-cols-3 gap-x-2.5 gap-y-3 md:grid-cols-4">
+  {% for child in title.titles %}{% call cards::title_card(child, "", false) %}{% endfor %}
+  {% for entry in title.entries %}{% call cards::entry_card(entry, false, false, false) %}{% endfor %}
+</ul>

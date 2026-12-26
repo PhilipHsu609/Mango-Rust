@@ -133,6 +133,7 @@
 			const image = document.createElement('img');
 			image.alt = '';
 			image.decoding = 'async';
+			image.fetchPriority = 'low';
 			image.className = 'size-full object-cover';
 			image.dataset.src = pageUrl(number);
 			button.append(image);

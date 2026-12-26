@@ -13,12 +13,15 @@ use crate::{
 #[template(path = "change-password.html")]
 struct ChangePasswordTemplate {
     nav: NavigationState,
+    /// Lets password managers update the right login.
+    username: String,
 }
 
 /// GET /change-password - Change password page (requires authentication)
 pub async fn change_password_page(user: User) -> Result<Html<String>> {
     let template = ChangePasswordTemplate {
         nav: NavigationState::home().with_admin(user.is_admin), // No specific page active for change password
+        username: user.username,
     };
 
     Ok(Html(template.render().map_err(render_error)?))

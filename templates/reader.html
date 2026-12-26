@@ -1,21 +1,25 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="mango-dark">
+<html lang="en" data-theme="catppuccin-dark">
 
 <head>
   <meta charset="utf-8">
-  <title>Mango - Reader</title>
+  <title>Reader - Mango</title>
   <meta name="description" content="Mango - Manga Server and Web Reader">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <link rel="stylesheet" href="/static/dist/css/app.css">
+  <script>
+    // Always dark, in the chosen colors.
+    document.documentElement.dataset.theme = `${localStorage.getItem('palette') ?? 'catppuccin'}-dark`;
+  </script>
+  <link rel="stylesheet" href="/static/dist/css/app.css?v=4">
   <link rel="icon" href="/static/favicon.ico">
   <link rel="apple-touch-icon" href="/static/img/icons/apple-touch-icon.png">
   <link rel="manifest" href="/static/manifest.json">
 </head>
 
-<body class="min-h-dvh bg-black text-base-content" data-title="{{ title_id }}" data-entry="{{ entry_id }}" data-page="{{ current_page }}" data-pages="{{ total_pages }}" data-progress="{{ progress }}" data-finished="{{ finished }}" data-exit-url="{{ exit_url }}">
+<body class="min-h-dvh bg-black text-base-content" data-title="{{ title_id }}" data-entry="{{ entry_id }}" data-page="{{ current_page }}" data-pages="{{ entry.pages }}" data-progress="{{ entry.progress }}" data-finished="{{ entry.finished() }}" data-exit-url="{{ exit_url }}">
   <main class="mx-auto max-w-4xl">
-    <img id="first-page" src="/api/page/{{ title_id }}/{{ entry_id }}/{{ current_page }}" alt="Page {{ current_page }}" class="w-full">
-    <div id="load-error" hidden class="fixed inset-x-0 bottom-0 z-30 mx-auto max-w-4xl bg-base-100/95 px-3 pt-3 pb-safe">
+    <img id="first-page" src="/api/page/{{ title_id }}/{{ entry_id }}/{{ current_page }}" alt="Page {{ current_page }}" fetchpriority="high" class="w-full">
+    <div id="load-error" hidden class="fixed inset-x-0 bottom-0 z-30 mx-auto max-w-4xl bg-base-100/95 px-safe pt-3 pb-safe">
       <div role="alert" class="alert alert-error mb-3">The pages of this entry could not be loaded.</div>
       <div class="flex gap-3">
         <button type="button" data-exit class="btn btn-lg flex-1">Exit</button>
@@ -27,14 +31,14 @@
   <div id="single" hidden class="flex min-h-dvh"></div>
 
   <section id="end" hidden class="mx-auto max-w-4xl bg-base-100 p-5 pb-24">
-    <p class="mb-4 text-center opacity-60">Finished {{ entry.name }}</p>
+    <p class="mb-4 text-center text-dim">Finished {{ entry.name }}</p>
     <button type="button" data-exit class="btn btn-neutral btn-lg mb-6 w-full">Exit</button>
     {% include "partials/reader-more.html" %}
   </section>
 
   <div id="save-error" hidden role="alert" class="alert alert-error fixed inset-x-3 top-3 z-40 mx-auto max-w-md">Your reading progress is not being saved.</div>
 
-  <div id="controls" hidden class="fixed inset-x-0 bottom-0 z-30 bg-base-100/95 pt-2 pb-safe">
+  <div id="controls" hidden class="fixed inset-x-0 bottom-0 z-30 bg-base-100/95 px-safe pt-2 pb-safe">
     <div class="mx-auto max-w-4xl">
       <div class="mb-2 flex items-center gap-1 px-3">
         <button type="button" data-exit aria-label="Exit" class="btn btn-square btn-ghost btn-lg">
@@ -42,7 +46,7 @@
         </button>
         <div class="min-w-0 flex-1 px-1 text-center text-sm">
           <div class="truncate font-semibold">{{ entry.name }}</div>
-          <div id="page-number" class="tabular-nums opacity-60">{{ current_page }} / {{ total_pages }}</div>
+          <div id="page-number" class="tabular-nums text-dim">{{ current_page }} / {{ entry.pages }}</div>
         </div>
         <button type="button" id="open-entries" aria-label="Other entries" class="btn btn-square btn-ghost btn-lg">
           <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
@@ -53,30 +57,30 @@
       </div>
       <div id="strip" class="no-scrollbar relative flex gap-1.5 overflow-x-auto px-3"></div>
       <div class="px-4 pt-3 pb-1">
-        <input id="seek" type="range" min="1" max="{{ total_pages }}" value="{{ current_page }}" aria-label="Page" class="range range-primary range-sm w-full">
+        <input id="seek" type="range" min="1" max="{{ entry.pages }}" value="{{ current_page }}" aria-label="Page" class="range range-primary range-sm w-full">
       </div>
     </div>
   </div>
 
-  <dialog id="entries-sheet" data-sheet aria-label="Entries" class="modal modal-bottom md:modal-middle">
-    <div class="modal-box flex max-h-[75dvh] flex-col p-0">
+  <dialog id="entries-sheet" data-sheet aria-labelledby="entries-title" class="modal modal-bottom md:modal-middle">
+    <div class="modal-box sheet">
       {% include "partials/sheet-grip.html" %}
-      <div class="sheet-body" tabindex="-1" autofocus>
+      <div class="sheet-body">
         <div class="mb-3 flex items-start gap-2">
           <div class="min-w-0 flex-1">
-            <h2 class="text-lg leading-tight font-semibold">{{ title_name }}</h2>
-            <p class="text-sm opacity-60">{{ entries.len() }} {% if entries.len() == 1 %}entry{% else %}entries{% endif %}</p>
+            <h1 id="entries-title" class="text-lg leading-tight font-semibold">{{ title_name }}</h1>
+            <p class="text-sm text-dim">{{ entries.len() }} {% if entries.len() == 1 %}entry{% else %}entries{% endif %}</p>
           </div>
           <a href="{{ exit_url }}" class="btn btn-ghost -mt-1 -mr-2 shrink-0">Open page</a>
         </div>
         <ul>
           {% for item in entries %}
           <li>
-            <a href="{{ item.url }}" data-switch {% if item.current %}aria-current="page"{% endif %} class="flex items-center gap-3 rounded-lg p-2 aria-[current]:bg-base-300">
+            <a href="/reader/{{ item.title_id }}/{{ item.id }}" data-switch {% if item.id == entry.id %}aria-current="page"{% endif %} class="flex items-center gap-3 rounded-lg p-2 aria-[current]:bg-base-300">
               <img src="{{ item.cover_url }}" alt="" loading="lazy" class="h-16 w-11 shrink-0 rounded bg-base-300 object-cover">
               <span class="min-w-0">
                 <span class="line-clamp-2 leading-snug">{{ item.name }}</span>
-                <span class="text-sm opacity-60">{{ item.status }}</span>
+                <span class="text-sm text-dim">{% if item.id == entry.id %}Reading now{% else %}{{ item.status() }}{% endif %}</span>
               </span>
             </a>
           </li>
@@ -85,20 +89,20 @@
       </div>
       {% include "partials/sheet-close.html" %}
     </div>
-    <form method="dialog" class="modal-backdrop touch-none"><button aria-label="Close">close</button></form>
+    {% include "partials/sheet-backdrop.html" %}
   </dialog>
 
-  <dialog id="settings-sheet" data-sheet aria-label="Reading settings" class="modal modal-bottom md:modal-middle">
-    <div class="modal-box flex max-h-[75dvh] flex-col p-0">
+  <dialog id="settings-sheet" data-sheet aria-labelledby="settings-title" class="modal modal-bottom md:modal-middle">
+    <div class="modal-box sheet">
       {% include "partials/sheet-grip.html" %}
-      <div class="sheet-body" tabindex="-1" autofocus>
-        <h2 class="mb-3 text-lg font-semibold">Reading settings</h2>
+      <div class="sheet-body">
+        <h1 id="settings-title" class="mb-3 text-lg font-semibold">Reading settings</h1>
         <div class="join mb-3 w-full">
           <button type="button" data-mode="continuous" class="btn btn-lg join-item flex-1">Scroll</button>
           <button type="button" data-mode="paged" class="btn btn-lg join-item flex-1">Page by page</button>
         </div>
         <label data-only="continuous" class="block py-3">
-          <span class="mb-2 flex justify-between"><span>Space between pages</span><span id="gap-value" class="opacity-60"></span></span>
+          <span class="mb-2 flex justify-between"><span>Space between pages</span><span id="gap-value" class="text-dim"></span></span>
           <input id="gap" type="range" min="0" max="50" step="5" class="range range-primary range-sm w-full">
         </label>
         <div data-only="paged">
@@ -112,32 +116,32 @@
           <label class="flex items-center justify-between py-3">Right to left<input id="right-to-left" type="checkbox" class="toggle toggle-primary"></label>
           <label class="flex items-center justify-between py-3">Page turn animation<input id="animate" type="checkbox" class="toggle toggle-primary"></label>
           <label class="block py-3">
-            <span class="mb-2 flex justify-between"><span>Pages to load ahead</span><span id="preload-value" class="opacity-60"></span></span>
+            <span class="mb-2 flex justify-between"><span>Pages to load ahead</span><span id="preload-value" class="text-dim"></span></span>
             <input id="preload" type="range" min="0" max="5" class="range range-primary range-sm w-full">
           </label>
         </div>
-        <p class="pt-3 text-xs break-all opacity-50">{{ entry_path }}</p>
+        <p class="pt-3 text-xs break-all opacity-50">{{ entry.path }}</p>
       </div>
       {% include "partials/sheet-close.html" %}
     </div>
-    <form method="dialog" class="modal-backdrop touch-none"><button aria-label="Close">close</button></form>
+    {% include "partials/sheet-backdrop.html" %}
   </dialog>
 
-  <dialog id="end-sheet" data-sheet aria-label="End of entry" class="modal modal-bottom md:modal-middle">
-    <div class="modal-box flex max-h-[75dvh] flex-col p-0">
+  <dialog id="end-sheet" data-sheet aria-labelledby="end-title" class="modal modal-bottom md:modal-middle">
+    <div class="modal-box sheet">
       {% include "partials/sheet-grip.html" %}
-      <div class="sheet-body" tabindex="-1" autofocus>
-        <p class="mb-4 text-center opacity-60">Finished {{ entry.name }}</p>
+      <div class="sheet-body">
+        <h1 id="end-title" class="mb-4 text-center text-dim">Finished {{ entry.name }}</h1>
         <button type="button" data-exit class="btn btn-neutral btn-lg mb-6 w-full">Exit</button>
         {% include "partials/reader-more.html" %}
       </div>
       {% include "partials/sheet-close.html" %}
     </div>
-    <form method="dialog" class="modal-backdrop touch-none"><button aria-label="Close">close</button></form>
+    {% include "partials/sheet-backdrop.html" %}
   </dialog>
 
-  <script src="/static/js/sheet.js"></script>
-  <script src="/static/js/reader.js?v=2"></script>
+  <script src="/static/js/sheet.js?v=2"></script>
+  <script src="/static/js/reader.js?v=3"></script>
 </body>
 
 </html>

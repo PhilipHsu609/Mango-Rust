@@ -1,0 +1,13 @@
+<script>
+    // Dark Catppuccin unless the user chose otherwise. Inline, so no other theme flashes first.
+    function applyTheme() {
+      const setting = localStorage.getItem('theme') ?? 'dark';
+      const light = setting === 'light' || (setting === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
+      const mode = light ? 'light' : 'dark';
+      document.documentElement.dataset.theme = `${localStorage.getItem('palette') ?? 'catppuccin'}-${mode}`;
+      // Each choice in the theme picker shows its own colors.
+      document.querySelectorAll('[data-palette]').forEach(choice => { choice.dataset.theme = `${choice.dataset.palette}-${mode}`; });
+    }
+    applyTheme();
+    matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyTheme);
+  </script>

@@ -1,7 +1,10 @@
 /**
- * Bottom sheets: a `<dialog data-sheet>` holding a `.modal-box` with a `.sheet-body`.
+ * Bottom sheets: a `<dialog data-sheet>` holding a `.sheet` with a `.sheet-body`.
  * Close by dragging down while the body is scrolled to its top, with the button
  * in the corner, by tapping outside, or with Escape.
+ *
+ * With `data-expandable`, dragging up on a phone stretches the sheet to the full
+ * screen and then fires `sheet-expand`; the body does not scroll there.
  */
 const openSheet = dialog => {
 	if (!dialog.open) dialog.showModal();
@@ -9,53 +12,81 @@ const openSheet = dialog => {
 };
 
 document.querySelectorAll('dialog[data-sheet]').forEach(dialog => {
-	const box = dialog.querySelector('.modal-box');
+	const box = dialog.querySelector('.sheet');
 	const body = dialog.querySelector('.sheet-body');
+	const expandable = () => 'expandable' in dialog.dataset && matchMedia('(width < 48rem)').matches;
 	let start = null; // where the finger went down, or null when this touch is not ours
-	let dragging = false;
+	let direction = 0; // 0 undecided, 1 down to close, -1 up to expand
 	let distance = 0;
 
 	dialog.querySelectorAll('[data-sheet-close]').forEach(button => {
 		button.addEventListener('click', () => dialog.close());
 	});
 
+	const setHeight = height => {
+		box.style.height = box.style.maxHeight = `${height}px`;
+	};
+	const reset = () => {
+		box.style.cssText = '';
+	};
+
 	box.addEventListener('touchstart', event => {
 		const touch = event.touches[0];
-		start = event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY, time: Date.now() } : null;
-		dragging = false;
+		start = event.touches.length === 1 ?
+			{ x: touch.clientX, y: touch.clientY, time: Date.now(), height: box.offsetHeight } : null;
+		direction = 0;
 		distance = 0;
 	}, { passive: true });
 
-	box.addEventListener('touchmove', event => {
-		if (!start) return;
+	dialog.addEventListener('touchmove', event => {
+		const inBody = body.contains(event.target);
+		const input = event.target.matches('input, select, textarea');
+		// Safari scrolls the page behind when nothing under the finger can scroll.
+		if (event.cancelable && !input && (!inBody || expandable() || body.scrollHeight <= body.clientHeight)) event.preventDefault();
+		if (!start || input) return;
 		const touch = event.touches[0];
 		const dy = touch.clientY - start.y;
-		if (!dragging) {
-			if (Math.abs(dy) < 6 && Math.abs(touch.clientX - start.x) < 6) return;
-			const scrolled = body.contains(event.target) && body.scrollTop > 0;
-			// Range inputs and sideways or upward swipes keep their normal behavior.
-			if (dy <= Math.abs(touch.clientX - start.x) || scrolled || event.target.matches('input')) {
+		if (!direction) {
+			const dx = Math.abs(touch.clientX - start.x);
+			if (Math.abs(dy) < 6 && dx < 6) return;
+			if (Math.abs(dy) > dx && dy > 0 && !(inBody && body.scrollTop > 0)) {
+				direction = 1;
+			} else if (Math.abs(dy) > dx && dy < 0 && expandable()) {
+				direction = -1;
+			} else {
 				start = null;
 				return;
 			}
-			dragging = true;
 			start.y = touch.clientY;
 			box.style.transition = 'none';
 		}
-		distance = Math.max(0, touch.clientY - start.y);
-		box.style.transform = `translateY(${distance}px)`;
 		if (event.cancelable) event.preventDefault();
+		distance = Math.max(0, (touch.clientY - start.y) * direction);
+		if (direction > 0) box.style.transform = `translateY(${distance}px)`;
+		else setHeight(Math.min(innerHeight, start.height + distance));
 	}, { passive: false });
 
 	const release = cancelled => {
-		if (!dragging) return;
+		if (!direction) return;
 		const speed = distance / (Date.now() - start.time);
-		dragging = false;
+		const far = !cancelled && (distance > 80 || (distance > 30 && speed > 0.5));
+		const up = direction < 0;
+		const { height } = start;
+		direction = 0;
 		start = null;
-		box.style.transition = '';
-		box.style.transform = '';
-		if (!cancelled && (distance > 90 || (distance > 30 && speed > 0.5))) dialog.close();
+		if (!up) {
+			reset();
+			if (far) dialog.close();
+			return;
+		}
+		box.style.transition = 'height 0.16s ease-out, max-height 0.16s ease-out';
+		setHeight(far ? innerHeight : height);
+		setTimeout(() => {
+			if (far && dialog.open) dialog.dispatchEvent(new Event('sheet-expand'));
+			else reset();
+		}, 170);
 	};
 	box.addEventListener('touchend', () => release(false));
 	box.addEventListener('touchcancel', () => release(true));
+	dialog.addEventListener('close', reset);
 });

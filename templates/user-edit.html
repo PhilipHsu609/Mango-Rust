@@ -1,52 +1,34 @@
-{% extends "base.html" %}
+{% extends "app.html" %}
+{% import "components/icons.html" as icon %}
 
-{% block title %}{% if new_user %}New User{% else %}Edit User{% endif %}{% endblock %}
+{% block title %}{% if new_user %}New user{% else %}Edit user{% endif %}{% endblock %}
 
 {% block content %}
-<form action="/admin/user/edit" method="post" accept-charset="utf-8">
-
-  <div class="uk-margin">
-    <label class="uk-form-label" for="form-stacked-text">Username</label>
-    <input class="uk-input" type="text" name="username" {% if !edit_username.is_empty() %}value="{{ edit_username }}"{% endif %}>
+<div class="mx-auto max-w-2xl px-3 pt-safe md:px-6">
+  <div class="flex items-center gap-1 py-3">
+    <a href="/admin/user" data-back aria-label="Back" class="btn btn-ghost -ml-2 size-11 p-0">{% call icon::back() %}</a>
+    <h1 class="min-w-0 flex-1 text-xl leading-tight font-bold wrap-anywhere">{% if new_user %}New user{% else %}Edit user{% endif %}</h1>
   </div>
-  {% if new_user %}
-    <div class="uk-margin">
-      <label class="uk-form-label" for="form-stacked-text">Password</label>
-      <input class="uk-input" type="password" name="password">
+  {% if !error.is_empty() %}<p role="alert" class="alert alert-error alert-soft mb-4">{{ error }}</p>{% endif %}
+  <form action="/admin/user/edit{% if !new_user %}/{{ edit_username|urlencode_strict }}{% endif %}" method="post">
+    <label for="username" class="mb-1 block">Username</label>
+    <input id="username" name="username" type="text" value="{{ edit_username }}" required minlength="3" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" class="input input-lg mb-4 w-full text-base">
+    <label for="new-password" class="mb-1 block">{% if new_user %}Password{% else %}New password{% endif %}</label>
+    <div class="input input-lg mb-1 w-full text-base">
+      <input id="new-password" name="password" type="password"{% if new_user %} required{% endif %} minlength="6" autocomplete="new-password" aria-describedby="password-help">
+      {% include "partials/password-toggle.html" %}
     </div>
-  {% endif %}
-  <div class="uk-margin">
-    <label class="uk-form-label" for="form-stacked-text">Admin Access</label>
-    <input class="uk-checkbox" type="checkbox" name="admin" {% if is_admin %}checked{% endif %}>
-  </div>
-
-  {% if !new_user %}
-    <div>
-      <button class="uk-button uk-button-default" type="button" uk-toggle="target: #change-password">Change Password</button>
-      <div id="change-password" class="uk-margin" hidden>
-        <label class="uk-form-label" for="form-stacked-text">New Password</label>
-        <input class="uk-input" type="password" name="password">
-      </div>
+    <p id="password-help" class="mb-4 text-sm text-dim">At least 6 characters.{% if !new_user %} Leave empty to keep the current password.{% endif %}</p>
+    <div class="mb-6 flex min-h-12 items-center gap-3">
+      <input id="admin" name="admin" type="checkbox"{% if is_admin %} checked{% endif %} class="toggle toggle-primary">
+      <label for="admin" class="py-3">Administrator</label>
     </div>
-  {% endif %}
-
-  <hr class="uk-divider-icon">
-
-  <input type="submit" value="Save" class="uk-button uk-button-primary">
-</form>
+    <button type="submit" class="btn btn-primary btn-lg w-full">{% if new_user %}Create user{% else %}Save changes{% endif %}</button>
+  </form>
+  <span id="first-screen"></span>
+</div>
 {% endblock %}
 
 {% block scripts %}
-<script>
-  var username;
-  var error;
-  {% if !new_user %}
-    username = '/{{ edit_username }}';
-  {% endif %}
-  {% if !error.is_empty() %}
-    error = '{{ error }}';
-  {% endif %}
-</script>
-<script src="/static/js/alert.js"></script>
-<script src="/static/js/user-edit.js"></script>
+<script defer src="/static/js/password.js"></script>
 {% endblock %}

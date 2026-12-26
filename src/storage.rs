@@ -606,6 +606,15 @@ impl Storage {
         )
     }
 
+    /// All title sort overrides, by title ID.
+    pub async fn get_title_sort_titles(&self) -> Result<std::collections::HashMap<String, String>> {
+        let rows: Vec<(String, String)> =
+            sqlx::query_as("SELECT id, sort_title FROM titles WHERE sort_title IS NOT NULL")
+                .fetch_all(&self.pool)
+                .await?;
+        Ok(rows.into_iter().collect())
+    }
+
     /// Get an optional entry sort override.
     pub async fn get_entry_sort_title(&self, entry_id: &str) -> Result<Option<String>> {
         Ok(

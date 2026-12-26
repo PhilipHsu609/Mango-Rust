@@ -1,0 +1,41 @@
+{% import "components/icons.html" as icon %}
+
+{# A cover with reading state. `eager` for covers on the first screen. #}
+{% macro entry_cover(entry, eager) %}
+<span class="cover{% if entry.finished() %} is-read{% endif %}{% if entry.error.is_some() %} is-broken{% endif %}">
+  <img src="{{ entry.cover_url }}" alt="" width="200" height="300"{% if !eager %} loading="lazy"{% endif %} decoding="async">
+  {% if entry.started() %}<span class="cover-progress"><span style="width: {{ entry.percent() }}%"></span></span>{% endif %}
+  {% if entry.finished() %}<span class="cover-check">{% call icon::check() %}</span>{% endif %}
+</span>
+{% endmacro %}
+
+{# `with_title`: name the title under the entry, for lists that mix titles. `with_options`: show the options button. #}
+{% macro entry_card(entry, with_title, with_options, eager) %}
+<li class="card-item" data-entry="{{ entry.id }}">
+  <a href="/reader/{{ entry.title_id }}/{{ entry.id }}" class="block">
+    {% call entry_cover(entry, eager) %}
+    <span class="card-name">{{ entry.name }}</span>
+    {% if entry.started() %}<span class="sr-only">{{ entry.status() }}</span>{% else if entry.finished() %}<span class="sr-only">Read</span>{% endif %}
+  </a>
+  <div class="flex min-h-6 items-center justify-between">
+    <span class="truncate text-xs text-dim">{% if with_title %}{{ entry.title_name }}{% else %}{{ entry.detail() }}{% endif %}</span>
+    {% if with_options %}
+    <button type="button" data-options="/book/{{ entry.title_id }}/{{ entry.id }}/options" aria-label="Options for {{ entry.name }}" class="btn btn-ghost -mr-2 size-11 p-0">{% call icon::dots() %}</button>
+    {% endif %}
+  </div>
+</li>
+{% endmacro %}
+
+{% macro title_card(title, note, eager) %}
+<li class="card-item" data-search="{{ title.name|lower }} {{ title.file_name|lower }}">
+  <a href="{{ title.url }}"{% if title.opens_sheet %} data-title-sheet="{{ title.id }}"{% endif %} class="block">
+    <span class="cover{% if title.finished %} is-read{% endif %}">
+      <img src="{{ title.cover_url }}" alt="" width="200" height="300"{% if !eager %} loading="lazy"{% endif %} decoding="async">
+      {% if title.finished %}<span class="cover-check">{% call icon::check() %}</span>{% endif %}
+      {% if title.items > 1 %}<span class="cover-count">{{ title.items }}<span class="sr-only"> entries</span></span>{% endif %}
+    </span>
+    <span class="card-name">{{ title.name }}</span>
+    {% if note != "" %}<span class="block truncate text-xs text-dim">{{ note }}</span>{% endif %}
+  </a>
+</li>
+{% endmacro %}

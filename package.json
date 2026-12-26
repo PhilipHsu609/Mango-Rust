@@ -8,11 +8,7 @@
     "test": "tests"
   },
   "scripts": {
-    "copy:img": "mkdir -p static/dist/img && cp node_modules/uikit/src/images/backgrounds/*.svg static/dist/img/",
-    "copy:font": "mkdir -p static/dist/webfonts && cp node_modules/@fortawesome/fontawesome-free/webfonts/fa-solid-900.woff* static/dist/webfonts/",
-    "build:css": "lessc static/css/mango.less static/dist/css/mango.css && lessc static/css/tags.less static/dist/css/tags.css",
-    "build:app": "tailwindcss -i static/css/app.css -o static/dist/css/app.css --minify",
-    "build": "npm run copy:img && npm run copy:font && npm run build:css && npm run build:app",
+    "build": "tailwindcss -i static/css/app.css -o static/dist/css/app.css --minify",
     "test": "vitest run",
     "test:watch": "vitest"
   },
@@ -29,12 +25,9 @@
   },
   "homepage": "https://github.com/PhilipHsu609/Mango-Rust#readme",
   "devDependencies": {
-    "@fortawesome/fontawesome-free": "^6.7.2",
     "@tailwindcss/cli": "^4.3.5",
     "daisyui": "^5.8.3",
-    "less": "3.13.1",
     "tailwindcss": "^4.3.5",
-    "uikit": "3.5.9",
     "vitest": "^2.0.0"
   }
 }
