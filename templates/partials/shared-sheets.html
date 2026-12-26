@@ -1,0 +1,16 @@
+<dialog id="title-sheet" data-sheet data-expandable aria-labelledby="title-sheet-name" class="modal modal-bottom md:modal-middle">
+  <div class="modal-box sheet md:max-w-2xl">
+    {% include "partials/sheet-grip.html" %}
+    <div class="sheet-body" data-content></div>
+    {% include "partials/sheet-close.html" %}
+  </div>
+  {% include "partials/sheet-backdrop.html" %}
+</dialog>
+<dialog id="options-sheet" data-sheet aria-labelledby="options-name" class="modal modal-bottom md:modal-middle">
+  <div class="modal-box sheet">
+    {% include "partials/sheet-grip.html" %}
+    <div class="sheet-body" data-content></div>
+    {% include "partials/sheet-close.html" %}
+  </div>
+  {% include "partials/sheet-backdrop.html" %}
+</dialog>

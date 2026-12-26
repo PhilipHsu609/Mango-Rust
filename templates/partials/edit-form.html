@@ -1,0 +1,13 @@
+<form data-edit data-title-id="{{ edit.title_id }}"{% if let Some(id) = edit.entry_id %} data-entry-id="{{ id }}"{% endif %} data-file-name="{{ edit.file_name }}" hidden class="pt-2">
+  <label for="edit-name" class="mb-1 block">Name</label>
+  <input id="edit-name" name="name" type="text" value="{{ edit.display_name }}" placeholder="{{ edit.file_name }}" aria-describedby="edit-name-help" autocomplete="off" class="input input-lg mb-1 w-full text-base">
+  <p id="edit-name-help" class="mb-4 text-sm opacity-70">Leave empty to use the file name.</p>
+  <label for="edit-sort" class="mb-1 block">Name used for sorting</label>
+  <input id="edit-sort" name="sort" type="text" value="{{ edit.sort_title }}" placeholder="{{ edit.file_name }}" autocomplete="off" class="input input-lg mb-4 w-full text-base">
+  <label for="edit-cover" class="mb-1 block">Cover image</label>
+  <div class="mb-6 flex items-center gap-3">
+    <img src="{{ edit.cover_url }}" alt="Current cover" width="64" height="96" loading="lazy" class="h-24 w-16 rounded bg-base-300 object-cover">
+    <input id="edit-cover" name="cover" type="file" accept="image/jpeg,image/png,image/webp,image/apng,image/avif,image/gif,image/svg+xml,image/jxl" class="file-input min-w-0 flex-1 text-base">
+  </div>
+  <button type="submit" class="btn btn-primary btn-lg ml-auto flex w-[calc(100%-4.5rem)]">Save changes</button>
+</form>

@@ -11,24 +11,15 @@ use crate::{
         ordering::{sort_entries, EntryOrdering, SortOptions},
         Entry, SortMethod, Title, TitleInfo,
     },
-    routes::presentation::{render_error, short_entry_name},
+    routes::{
+        cards::{title_name, EntryCard},
+        presentation::render_error,
+    },
     AppState,
 };
 
 /// How many other entries to offer at the end of an entry.
 const MORE_ENTRIES: usize = 3;
-
-/// One of the title's entries, as listed in the reader.
-#[derive(Clone)]
-struct EntryOption {
-    name: String,
-    url: String,
-    cover_url: String,
-    status: String,
-    current: bool,
-    finished: bool,
-    readable: bool,
-}
 
 /// Reader page template
 #[derive(Template)]
@@ -37,14 +28,10 @@ struct ReaderTemplate {
     title_id: String,
     title_name: String,
     entry_id: String,
-    entry: EntryOption,
-    entry_path: String,
+    entry: EntryCard,
     current_page: usize,
-    total_pages: usize,
-    progress: i32,
-    finished: bool,
-    entries: Vec<EntryOption>,
-    more: Vec<EntryOption>,
+    entries: Vec<EntryCard>,
+    more: Vec<EntryCard>,
     exit_url: String,
 }
 
@@ -90,64 +77,18 @@ async fn ordered_entries<'a>(
     Ok(ordered_entries)
 }
 
-fn entry_option(
-    title: &Title,
-    entry: &Entry,
-    info: &TitleInfo,
-    username: &str,
-    current: bool,
-) -> EntryOption {
-    let progress = info.get_progress(username, &entry.title).unwrap_or(0);
-    let finished = entry.pages > 0 && progress >= entry.pages as i32;
-    let status = if current {
-        "Reading now".to_string()
-    } else if entry.err_msg.is_some() {
-        "Cannot be read".to_string()
-    } else if finished {
-        "Read".to_string()
-    } else if progress > 0 {
-        format!("Page {} of {}", progress, entry.pages)
-    } else if entry.pages == 1 {
-        "1 page".to_string()
-    } else {
-        format!("{} pages", entry.pages)
-    };
-    EntryOption {
-        name: info
-            .entry_display_name
-            .get(&entry.title)
-            .filter(|name| !name.is_empty())
-            .cloned()
-            .unwrap_or_else(|| short_entry_name(&entry.title).to_string()),
-        url: format!("/reader/{}/{}", title.id, entry.id),
-        cover_url: if entry.err_msg.is_some() {
-            "/static/img/icons/icon_x192.png".to_string()
-        } else {
-            info.entry_cover_url
-                .get(&entry.title)
-                .filter(|url| !url.is_empty())
-                .cloned()
-                .unwrap_or_else(|| format!("/api/cover/{}/{}", title.id, entry.id))
-        },
-        status,
-        current,
-        finished,
-        readable: entry.err_msg.is_none(),
-    }
-}
-
 /// Entries to offer after the current one: the ones that follow it first, so a
 /// series continues with its next volume, and unfinished ones before finished.
-fn more_entries(entries: &[EntryOption], current: usize) -> Vec<EntryOption> {
+fn more_entries(entries: &[EntryCard], current: usize) -> Vec<EntryCard> {
     let following = || {
         entries[current + 1..]
             .iter()
             .chain(&entries[..current])
-            .filter(|entry| entry.readable)
+            .filter(|entry| entry.error.is_none())
     };
     following()
-        .filter(|entry| !entry.finished)
-        .chain(following().filter(|entry| entry.finished))
+        .filter(|entry| !entry.finished())
+        .chain(following().filter(|entry| entry.finished()))
         .take(MORE_ENTRIES)
         .cloned()
         .collect()
@@ -186,27 +127,19 @@ pub async fn reader(
     let info = lib.metadata().read(&title.path).await?;
     let ordered_entries = ordered_entries(&state, title, &info, &username).await?;
 
-    let entries: Vec<EntryOption> = ordered_entries
+    let entries: Vec<EntryCard> = ordered_entries
         .iter()
-        .map(|(item, _)| entry_option(title, item, &info, &username, item.id == entry_id))
+        .map(|(item, _)| EntryCard::new(title, item, &info, &username))
         .collect();
     let current = entries
         .iter()
-        .position(|item| item.current)
+        .position(|item| item.id == entry_id)
         .ok_or_else(|| Error::NotFound(format!("Entry not found: {}", entry_id)))?;
 
     let template = ReaderTemplate {
-        title_name: if info.display_name.is_empty() {
-            title.title.clone()
-        } else {
-            info.display_name.clone()
-        },
+        title_name: title_name(title, &info),
         entry: entries[current].clone(),
-        entry_path: entry.path.display().to_string(),
         current_page: page,
-        total_pages,
-        progress: info.get_progress(&username, &entry.title).unwrap_or(0),
-        finished: entries[current].finished,
         more: more_entries(&entries, current),
         entries,
         exit_url: format!("/book/{}", title.id),
@@ -290,20 +223,23 @@ pub async fn reader_continue(
 
 #[cfg(test)]
 mod tests {
-    use super::{more_entries, EntryOption};
+    use super::{more_entries, EntryCard};
 
-    fn entries(finished: &[bool]) -> Vec<EntryOption> {
+    fn entries(finished: &[bool]) -> Vec<EntryCard> {
         finished
             .iter()
             .enumerate()
-            .map(|(index, &finished)| EntryOption {
+            .map(|(index, &finished)| EntryCard {
+                id: index.to_string(),
+                title_id: String::new(),
+                title_name: String::new(),
                 name: index.to_string(),
-                url: String::new(),
+                labels: Vec::new(),
+                path: String::new(),
+                pages: 10,
+                progress: if finished { 10 } else { 0 },
                 cover_url: String::new(),
-                status: String::new(),
-                current: false,
-                finished,
-                readable: true,
+                error: None,
             })
             .collect()
     }
@@ -326,7 +262,7 @@ mod tests {
         assert!(names(&[true], 0).is_empty());
 
         let mut with_broken = entries(&[false; 3]);
-        with_broken[1].readable = false;
+        with_broken[1].error = Some("broken".to_string());
         assert_eq!(more_entries(&with_broken, 0)[0].name, "2");
     }
 }

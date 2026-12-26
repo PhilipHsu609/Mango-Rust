@@ -1,0 +1,8 @@
+{% import "components/cards.html" as cards %}
+{% if !entries.is_empty() %}
+<h2 class="mt-6 mb-2 font-semibold">Entries</h2>
+<ul class="card-grid" data-total="{{ total }}">
+  {% for entry in entries %}{% call cards::entry_card(entry, true, false, false) %}{% endfor %}
+</ul>
+{% if total > entries.len() %}<p class="mt-4 text-sm opacity-70">Showing the first {{ entries.len() }}. Type more to narrow it down.</p>{% endif %}
+{% endif %}

@@ -1,33 +1,33 @@
-{% extends "base.html" %}
-{% import "components/card.html" as card %}
-{% import "components/sort-form.html" as sort %}
-{% import "components/dots.html" as dots %}
+{% extends "app.html" %}
+{% import "components/cards.html" as cards %}
+{% import "components/icons.html" as icon %}
 
 {% block title %}Library{% endblock %}
 
 {% block content %}
-<h2 class="uk-title">Library</h2>
-<p class="uk-text-meta">{{ titles.len() }} titles found</p>
-<div class="uk-grid-small" uk-grid>
-  <div class="uk-margin-bottom uk-width-3-4@s">
-    <form class="uk-search uk-search-default">
-      <span uk-search-icon></span>
-      <input class="uk-search-input" type="search" placeholder="Search">
-    </form>
-  </div>
-  <div class="uk-margin-bottom uk-width-1-4@s">
-    {% call sort::render_sort_form(sort_options, sort_opt) %}
-  </div>
-</div>
-<div class="uk-child-width-1-4@m uk-child-width-1-2" uk-grid>
-  {% for lib_item in items %}
-    {% call card::render_card(lib_item.item, lib_item.progress, "library", nav.is_admin) %}
-  {% endfor %}
+<h1 class="sr-only">Library</h1>
+<search class="toolbar">
+  <label class="input flex-1 text-base">{% call icon::search() %}
+    <span class="sr-only">Search titles and entries</span>
+    <input id="library-search" type="search" name="q" placeholder="Search titles and entries" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+  </label>
+  <button type="button" data-open-sheet="sort-sheet" aria-label="Sort" class="btn btn-square">{% call icon::sort() %}</button>
+</search>
+<div class="px-3 md:px-6">
+  <p id="search-status" role="status" class="mb-3 text-sm opacity-70" hidden></p>
+  <h2 id="titles-heading" class="mb-2 font-semibold" hidden>Titles</h2>
+  <ul id="titles" class="card-grid">
+    {% for title in titles %}
+    {% call cards::title_card(title, "", loop.index <= 12) %}
+    {% if loop.index == 24 || (loop.last && loop.index < 24) %}<li id="first-screen" hidden></li>{% endif %}
+    {% endfor %}
+  </ul>
+  {% if titles.is_empty() %}<p id="first-screen" class="py-16 text-center opacity-70">The library is empty.</p>{% endif %}
+  <div id="entry-results"></div>
 </div>
 {% endblock %}
 
-{% block scripts %}
-{% call dots::render_dots() %}
-<script src="/static/js/search.js"></script>
-<script src="/static/js/sort-items.js"></script>
+{% block sheets %}
+{% include "partials/shared-sheets.html" %}
+{% include "partials/sort-sheet.html" %}
 {% endblock %}

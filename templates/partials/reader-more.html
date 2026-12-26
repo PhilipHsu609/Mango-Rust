@@ -2,10 +2,10 @@
 <h2 class="mb-2 font-semibold">More from {{ title_name }}</h2>
 <div class="grid grid-cols-3 gap-2.5">
   {% for item in more %}
-  <a href="{{ item.url }}" data-switch class="min-w-0">
+  <a href="/reader/{{ item.title_id }}/{{ item.id }}" data-switch class="min-w-0">
     <img src="{{ item.cover_url }}" alt="" loading="lazy" class="aspect-[2/3] w-full rounded-lg bg-base-300 object-cover">
     <span class="mt-1.5 line-clamp-2 text-xs leading-snug md:text-sm">{{ item.name }}</span>
-    <span class="block truncate text-xs opacity-60">{{ item.status }}</span>
+    <span class="block truncate text-xs opacity-60">{{ item.status() }}</span>
   </a>
   {% endfor %}
 </div>

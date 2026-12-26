@@ -1,0 +1,38 @@
+<div class="mb-2 flex gap-3">
+  <img src="{{ entry.cover_url }}" alt="" width="56" height="84" class="h-21 w-14 shrink-0 rounded bg-base-300 object-cover">
+  <div class="min-w-0">
+    <h1 id="options-name" class="leading-snug font-semibold">{{ entry.name }}</h1>
+    <p class="text-sm opacity-70">{{ entry.title_name }}</p>
+    <ul aria-label="Details" class="mt-1 flex flex-wrap gap-1">
+      {% for label in entry.labels %}<li class="badge badge-soft badge-sm">{{ label }}</li>{% endfor %}
+      {% if entry.error.is_none() %}<li class="badge badge-soft badge-sm">{{ entry.page_count() }}</li>{% endif %}
+    </ul>
+  </div>
+</div>
+{% if let Some(error) = entry.error %}<p class="alert alert-error alert-soft mb-2 wrap-anywhere">{{ error }}</p>{% endif %}
+<p data-message role="alert" class="alert alert-error my-2" hidden></p>
+<ul data-section="menu" class="menu w-full p-0 text-base">
+  {% if entry.error.is_none() %}
+  {% if entry.started() %}<li><a href="/reader/{{ entry.title_id }}/{{ entry.id }}/1" class="py-3">Read from the beginning</a></li>{% endif %}
+  {% if !entry.finished() %}<li><button type="button" data-progress="/api/progress/{{ entry.title_id }}/{{ entry.pages }}?eid={{ entry.id }}" class="py-3">Mark as read</button></li>{% endif %}
+  {% if entry.progress > 0 %}<li><button type="button" data-progress="/api/progress/{{ entry.title_id }}/0?eid={{ entry.id }}" class="py-3">Mark as unread</button></li>{% endif %}
+  {% endif %}
+  <li><a href="/book/{{ entry.title_id }}" data-title-link="{{ entry.title_id }}" class="py-3">All in {{ entry.title_name }}</a></li>
+  <li><a href="/api/download/{{ entry.title_id }}/{{ entry.id }}" download class="py-3">Download</a></li>
+  {% if is_admin %}
+  <li><button type="button" data-show="edit" class="py-3">Edit name or cover</button></li>
+  <li><button type="button" data-delete="/api/admin/entry-delete/{{ entry.title_id }}/{{ entry.id }}" class="py-3 text-error">Delete file…</button></li>
+  {% endif %}
+</ul>
+{% if is_admin %}
+{% include "partials/edit-form.html" %}
+<div data-section="delete" hidden>
+  <p class="mb-2">Permanently delete this file (<span data-delete-size></span>)? Reading progress of all users is lost.</p>
+  <p data-delete-last class="mb-2" hidden>It is the last entry, so the title disappears from the library too.</p>
+  <div class="mt-4 flex gap-3">
+    <button type="button" data-show="menu" class="btn btn-lg flex-1">Keep</button>
+    <button type="button" data-delete-confirm class="btn btn-error btn-lg flex-1">Delete file</button>
+  </div>
+</div>
+{% endif %}
+<p class="mt-3 text-xs wrap-anywhere opacity-60">{{ entry.path }}</p>

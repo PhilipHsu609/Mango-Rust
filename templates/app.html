@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="mango-dark">
+
+<head>
+  <meta charset="utf-8">
+  <title>Mango - {% block title %}{% endblock %}</title>
+  <meta name="description" content="Mango - Manga Server and Web Reader">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  {% include "partials/theme.html" %}
+  <link rel="stylesheet" href="/static/dist/css/app.css?v=2">
+  <link rel="expect" href="#first-screen" blocking="render">
+  <link rel="icon" href="/static/favicon.ico">
+  <link rel="apple-touch-icon" href="/static/img/icons/apple-touch-icon.png">
+  <link rel="manifest" href="/static/manifest.json">
+  <script defer src="/static/js/sheet.js?v=2"></script>
+  <script defer src="/static/js/app.js"></script>
+</head>
+
+<body class="with-nav min-h-dvh bg-base-100 text-base-content">
+  {% import "components/icons.html" as icon %}
+  <nav aria-label="Primary" class="main-nav">
+    <a href="/"{% if nav.home_active %} aria-current="page"{% endif %}>{% call icon::home() %}<span>Home</span></a>
+    <a href="/library"{% if nav.library_active %} aria-current="page"{% endif %}>{% call icon::library() %}<span>Library</span></a>
+    <a href="/tags"{% if nav.tags_active %} aria-current="page"{% endif %}>{% call icon::tag() %}<span>Tags</span></a>
+    {% if nav.is_admin %}
+    <a href="/admin"{% if nav.admin_active %} aria-current="page"{% endif %}>{% call icon::admin() %}<span>Admin</span></a>
+    {% else %}
+    <button type="button" data-open-sheet="account-sheet">{% call icon::account() %}<span>Account</span></button>
+    {% endif %}
+  </nav>
+
+  <main class="mx-auto max-w-7xl">
+    {% block content %}{% endblock %}
+  </main>
+
+  {% if !nav.is_admin %}
+  <dialog id="account-sheet" data-sheet aria-labelledby="account-title" class="modal modal-bottom md:modal-middle">
+    <div class="modal-box sheet">
+      {% include "partials/sheet-grip.html" %}
+      <div class="sheet-body">
+        <h1 id="account-title" class="mb-2 text-lg font-semibold">Account</h1>
+        <ul class="menu w-full p-0 text-base">
+          <li><a href="/change-password" class="py-3">Change password</a></li>
+          <li><a href="/logout" class="py-3">Log out</a></li>
+        </ul>
+      </div>
+      {% include "partials/sheet-close.html" %}
+    </div>
+    {% include "partials/sheet-backdrop.html" %}
+  </dialog>
+  {% endif %}
+  {% block sheets %}{% endblock %}
+</body>
+
+</html>

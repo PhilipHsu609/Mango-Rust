@@ -4,7 +4,6 @@ use axum::{
     response::Html,
 };
 
-use super::cards::CardItem;
 use crate::{
     auth::User,
     error::Result,
@@ -13,7 +12,10 @@ use crate::{
         reading::title_progress_percent,
         SortMethod,
     },
-    routes::presentation::{render_error, NavigationState},
+    routes::{
+        cards::{EntryCard, TitleCard},
+        presentation::{render_error, sort_choices, split_entry_name, NavigationState, SortChoice},
+    },
     AppState,
 };
 
@@ -26,23 +28,7 @@ pub struct SortParams {
     pub ascend: Option<String>,
 }
 
-/// Sort option for templates - matches original Mango SortOptions
-#[derive(serde::Serialize, Clone)]
-struct SortOption {
-    method: String, // "auto", "title", "time_modified", "progress"
-    ascend: bool,
-}
-
-impl SortOption {
-    fn new(method: &str, ascend: bool) -> Self {
-        Self {
-            method: method.to_string(),
-            ascend,
-        }
-    }
-}
-
-/// Title data for library/tag templates (internal for progress sorting)
+/// Title data for the tag template
 #[derive(serde::Serialize)]
 struct TitleData {
     id: String,
@@ -54,171 +40,118 @@ struct TitleData {
     entry_count: usize,
     progress: f32,
     progress_display: String,
-    first_entry_id: Option<String>,
-    first_entry_title: Option<String>,
-    #[serde(skip)]
-    info: std::sync::Arc<crate::library::metadata::TitleInfo>,
 }
 
-/// Item with progress for library template
-struct LibraryItem {
-    item: CardItem,
-    progress: f64,
-}
+const SORT_OPTIONS: [(&str, &str); 4] = [
+    ("auto", "Automatic"),
+    ("title", "Name"),
+    ("time_modified", "Date modified"),
+    ("progress", "Progress"),
+];
 
-/// Library page template - matches original Mango library.html.ecr
+/// Library page template
 #[derive(Template)]
 #[template(path = "library.html")]
 struct LibraryTemplate {
     nav: NavigationState,
-    titles: Vec<CardItem>,   // For titles.len() in template
-    items: Vec<LibraryItem>, // Items with progress for iteration
-    sort_options: Vec<(String, String)>,
-    sort_opt: Option<SortOption>,
+    titles: Vec<TitleCard>,
+    sort_choices: Vec<SortChoice>,
 }
 
+/// GET /library - All titles
 pub async fn library(
     State(state): State<AppState>,
     Query(params): Query<SortParams>,
     user: User,
 ) -> Result<Html<String>> {
-    // Get library path for loading/saving sort preferences
-    let library_path = state.library.load().path().to_path_buf();
-
-    // Load/save sort preferences from info.json
-    let (sort_method_str, ascending) = state
-        .library
-        .load_full()
+    let lib = state.library.load_full();
+    let (sort_method, ascending) = lib
         .metadata()
         .get_and_save_sort(
-            &library_path,
+            lib.path(),
             &user.username,
             params.sort.as_deref(),
             params.ascend.as_deref(),
         )
         .await?;
 
-    // Parse sort method from string
-    let sort_method = SortMethod::parse(&sort_method_str);
-
-    // Get library statistics and title data
-    let mut title_data_list = {
-        let lib = state.library.load();
-
-        // For progress sorting, we need to calculate progress first, then sort
-        // For other methods, use the library's cached sorting
-        let sorted_titles = lib.get_titles();
-
-        // Calculate progress for each title
-        let mut title_data_list = Vec::new();
-        for t in sorted_titles {
-            let progress_pct = title_progress_percent(t, lib.metadata(), &user.username)
-                .await
-                .unwrap_or(0.0);
-            let info = lib.metadata().read(&t.path).await?;
-            let display_name = if info.display_name.is_empty() {
-                t.title.clone()
-            } else {
-                info.display_name.clone()
-            };
-            let cover_url = if info.cover_url.is_empty() {
-                t.entries
-                    .first()
-                    .and_then(|entry| {
-                        info.entry_cover_url
-                            .get(&entry.title)
-                            .filter(|url| !url.is_empty())
-                            .cloned()
-                    })
-                    .or_else(|| {
-                        t.entries
-                            .first()
-                            .map(|entry| format!("/api/cover/{}/{}", t.id, entry.id))
-                    })
-                    .unwrap_or_else(|| "/static/img/placeholder.png".to_string())
-            } else {
-                info.cover_url.clone()
-            };
-            let sort_title = state.storage.get_title_sort_title(&t.id).await?;
-            title_data_list.push(TitleData {
-                id: t.id.clone(),
-                name: t.title.clone(),
-                display_name,
-                cover_url,
-                sort_title,
-                mtime: t.mtime,
-                entry_count: t.entries.len(),
-                progress: progress_pct,
-                progress_display: format!("{:.1}", progress_pct),
-                first_entry_id: t.entries.first().map(|e| e.id.clone()),
-                first_entry_title: t.entries.first().map(|e| e.title.clone()),
-                info,
-            });
-        }
-
-        title_data_list
-    }; // Lock is released here
-
-    title_data_list.sort_by(|left, right| {
-        compare_title_keys(
-            TitleSortKey {
-                name: left.sort_title.as_deref().unwrap_or(&left.name),
-                mtime: left.mtime,
-                progress: f64::from(left.progress),
-            },
-            TitleSortKey {
-                name: right.sort_title.as_deref().unwrap_or(&right.name),
-                mtime: right.mtime,
-                progress: f64::from(right.progress),
-            },
-            SortOptions {
-                method: sort_method,
-                ascending,
-            },
-            TitleNameOrder::Natural,
-        )
-    });
-
-    // Convert TitleData to CardItem and create LibraryItem list
-    let mut titles = Vec::with_capacity(title_data_list.len());
-    let mut items = Vec::with_capacity(title_data_list.len());
-
-    for td in title_data_list {
-        let mut card_item = CardItem::from_title(
-            &td.id,
-            &td.name,
-            td.entry_count,
-            td.first_entry_id.as_deref(),
-            td.first_entry_title.as_deref(),
-            &td.info,
-        );
-        card_item.sort_title = Some(td.sort_title.clone().unwrap_or_else(|| td.name.clone()));
-        items.push(LibraryItem {
-            item: card_item.clone(),
-            progress: td.progress as f64,
-        });
-        titles.push(card_item);
+    let sort_titles = state.storage.get_title_sort_titles().await?;
+    let mut titles = Vec::new();
+    for title in lib.get_titles() {
+        let progress = title_progress_percent(title, lib.metadata(), &user.username)
+            .await
+            .unwrap_or(0.0);
+        let info = lib.metadata().read(&title.path).await?;
+        let mut card = TitleCard::new(title, &info);
+        card.finished = progress >= 100.0;
+        titles.push((title, card, f64::from(progress)));
     }
-
-    // Build sort options matching original Mango
-    let sort_options = vec![
-        ("auto".to_string(), "Auto".to_string()),
-        ("title".to_string(), "Name".to_string()),
-        ("time_modified".to_string(), "Date Modified".to_string()),
-        ("progress".to_string(), "Progress".to_string()),
-    ];
-
-    // Build current sort option
-    let sort_opt = Some(SortOption::new(&sort_method_str, ascending));
+    let options = SortOptions {
+        method: SortMethod::parse(&sort_method),
+        ascending,
+    };
+    titles.sort_by(|left, right| {
+        let [left, right] = [left, right].map(|(title, _, progress)| TitleSortKey {
+            name: sort_titles.get(&title.id).unwrap_or(&title.title),
+            mtime: title.mtime,
+            progress: *progress,
+        });
+        compare_title_keys(left, right, options, TitleNameOrder::Natural)
+    });
 
     let template = LibraryTemplate {
         nav: NavigationState::library().with_admin(user.is_admin),
-        titles,
-        items,
-        sort_options,
-        sort_opt,
+        titles: titles.into_iter().map(|(_, card, _)| card).collect(),
+        sort_choices: sort_choices(&SORT_OPTIONS, &sort_method, ascending),
     };
+    Ok(Html(template.render().map_err(render_error)?))
+}
 
+/// How many matching entries the library search shows.
+const SEARCH_LIMIT: usize = 60;
+
+#[derive(serde::Deserialize)]
+pub struct SearchParams {
+    q: String,
+}
+
+#[derive(Template)]
+#[template(path = "partials/entry-results.html")]
+struct EntryResultsTemplate {
+    entries: Vec<EntryCard>,
+    total: usize,
+}
+
+/// GET /library/entries - Entries whose name contains `q`, as an HTML fragment
+pub async fn search_entries(
+    State(state): State<AppState>,
+    Query(params): Query<SearchParams>,
+    user: User,
+) -> Result<Html<String>> {
+    let query = params.q.trim().to_lowercase();
+    let lib = state.library.load_full();
+    let mut entries = Vec::new();
+    let mut total = 0;
+    if !query.is_empty() {
+        for title in lib.all_titles() {
+            let info = lib.metadata().read(&title.path).await?;
+            for entry in &title.entries {
+                // Match what the card shows, not the creator repeated in the file name.
+                let name = info
+                    .entry_display_name
+                    .get(&entry.title)
+                    .filter(|name| !name.is_empty())
+                    .map_or_else(|| split_entry_name(&entry.title).0, String::as_str);
+                if name.to_lowercase().contains(&query) {
+                    total += 1;
+                    if entries.len() < SEARCH_LIMIT {
+                        entries.push(EntryCard::new(title, entry, &info, &user.username));
+                    }
+                }
+            }
+        }
+    }
+    let template = EntryResultsTemplate { entries, total };
     Ok(Html(template.render().map_err(render_error)?))
 }
 
@@ -322,11 +255,8 @@ pub async fn view_tag_page(
                 sort_title: None,
                 mtime: title.mtime,
                 entry_count: title.entries.len(),
-                first_entry_id: title.entries.first().map(|e| e.id.clone()),
-                first_entry_title: title.entries.first().map(|e| e.title.clone()),
                 progress: 0.0,
                 progress_display: String::from("0.0"),
-                info: Default::default(),
             })
         })
         .collect();
@@ -344,7 +274,6 @@ pub async fn view_tag_page(
             title_data.cover_url = info.cover_url.clone();
         }
         title_data.sort_title = state.storage.get_title_sort_title(&title.id).await?;
-        title_data.info = info;
         let progress_pct = title_progress_percent(title, lib.metadata(), &user.username).await?;
         title_data.progress = progress_pct;
         title_data.progress_display = format!("{:.1}", progress_pct);

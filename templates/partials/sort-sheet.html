@@ -1,0 +1,15 @@
+<dialog id="sort-sheet" data-sheet aria-labelledby="sort-title" class="modal modal-bottom md:modal-middle">
+  <div class="modal-box sheet">
+    {% include "partials/sheet-grip.html" %}
+    <div class="sheet-body">
+      <h1 id="sort-title" class="mb-2 text-lg font-semibold">Sort by</h1>
+      <ul class="menu w-full p-0 text-base">
+        {% for choice in sort_choices %}
+        <li><a href="{{ choice.url }}" data-replace{% if choice.active %} aria-current="true"{% endif %} class="justify-between py-3 aria-[current]:font-semibold aria-[current]:text-primary">{{ choice.label }}{% if choice.active %}<span>{% if choice.ascending %}<span aria-hidden="true">↑</span><span class="sr-only">ascending, choose to reverse</span>{% else %}<span aria-hidden="true">↓</span><span class="sr-only">descending, choose to reverse</span>{% endif %}</span>{% endif %}</a></li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% include "partials/sheet-close.html" %}
+  </div>
+  {% include "partials/sheet-backdrop.html" %}
+</dialog>

@@ -1,0 +1,323 @@
+(() => {
+	const $ = id => document.getElementById(id);
+
+	/** Send a request to the JSON API; failures throw an Error with a readable message. */
+	const send = async (method, url, body) => {
+		const response = await fetch(url, { method, body });
+		const text = await response.text();
+		let data;
+		try {
+			data = JSON.parse(text);
+		} catch {
+			// Auth and extractor rejections are plain text; proxies answer with a page.
+			const readable = response.status < 500 && text.length < 200 && text;
+			throw Object.assign(new Error(readable || `The server answered with an error (${response.status}).`), { status: response.status });
+		}
+		if (!response.ok || data.success === false || data.error) {
+			throw Object.assign(new Error(data.error || `The server answered with an error (${response.status}).`), { status: response.status });
+		}
+		return data;
+	};
+
+	/** Fill a sheet with an HTML fragment from the server and open it. */
+	const openWith = async (dialog, url) => {
+		const response = await fetch(url);
+		if (!response.ok || response.redirected) throw new Error(`Could not load ${url}`);
+		dialog.querySelector('[data-content]').innerHTML = await response.text();
+		openSheet(dialog);
+	};
+
+	// ---------- every page ----------
+
+	// A page restored by the Back button would show outdated reading progress.
+	addEventListener('pageshow', event => {
+		const [navigation] = performance.getEntriesByType('navigation');
+		const cached = navigation?.type === 'back_forward' && navigation.transferSize === 0;
+		if (event.persisted || cached) location.reload();
+	});
+
+	document.addEventListener('click', event => {
+		const opener = event.target.closest('[data-open-sheet]');
+		if (opener) openSheet($(opener.dataset.openSheet));
+
+		const link = event.target.closest('a');
+		if (!link || event.metaKey || event.ctrlKey || event.shiftKey) return;
+		if ('replace' in link.dataset) {
+			event.preventDefault();
+			location.replace(link.href);
+		}
+		// Back to wherever this page was opened from, if that was in the app.
+		if ('back' in link.dataset && document.referrer.startsWith(location.origin) && !document.referrer.includes('/login')) {
+			event.preventDefault();
+			history.back();
+		}
+	});
+	if (location.hash === '#account' && $('account-sheet')) openSheet($('account-sheet'));
+
+	// The sort order is saved by the request, so it need not stay in the address.
+	if (new URLSearchParams(location.search).has('sort')) {
+		history.replaceState(history.state, '', location.pathname + location.hash);
+	}
+
+	// ---------- title sheet ----------
+
+	// The open title is part of the address (#title=ID), so Back closes the sheet
+	// and returning from the reader or the title page opens it again.
+	const titleSheet = $('title-sheet');
+	const titleInAddress = () => new URLSearchParams(location.hash.slice(1)).get('title');
+	const showTitle = async () => {
+		const id = titleInAddress();
+		if (!id) {
+			if (titleSheet.open) titleSheet.close();
+			return;
+		}
+		try {
+			await openWith(titleSheet, `/book/${encodeURIComponent(id)}/sheet`);
+		} catch {
+			history.replaceState(null, '', location.pathname + location.search);
+		}
+	};
+	if (titleSheet) {
+		document.addEventListener('click', event => {
+			const link = event.target.closest('a[data-title-sheet]');
+			if (!link || event.metaKey || event.ctrlKey || event.shiftKey || titleSheet.contains(link)) return;
+			event.preventDefault();
+			history.pushState({ titleSheet: true }, '', `#title=${encodeURIComponent(link.dataset.titleSheet)}`);
+			showTitle();
+		});
+		titleSheet.addEventListener('close', () => {
+			if (!titleInAddress()) return;
+			if (history.state?.titleSheet) history.back();
+			else history.replaceState(null, '', location.pathname + location.search);
+		});
+		titleSheet.addEventListener('sheet-expand', () => {
+			location.href = `/book/${encodeURIComponent(titleInAddress())}`;
+		});
+		addEventListener('popstate', showTitle);
+		showTitle();
+	}
+
+	// ---------- options ----------
+
+	const options = $('options-sheet');
+	if (options) {
+		const message = text => {
+			const element = options.querySelector('[data-message]');
+			element.textContent = text;
+			element.hidden = !text;
+		};
+		const show = name => {
+			message('');
+			options.querySelectorAll('[data-section], [data-edit]').forEach(section => {
+				section.hidden = (section.dataset.section ?? 'edit') !== name;
+			});
+			options.querySelector('.sheet-body').scrollTop = 0;
+		};
+		/** Run a change with its button disabled, and report a failure in the sheet. */
+		const attempt = async (button, action) => {
+			button.disabled = true;
+			message('');
+			try {
+				await action();
+			} catch (error) {
+				button.disabled = false;
+				message(error.message);
+			}
+		};
+
+		let deletion = null;
+		const askDelete = async url => {
+			const preview = await send('GET', url);
+			deletion = `${url}?${new URLSearchParams({ size: preview.size_bytes, mtime_ns: preview.mtime_ns })}`;
+			options.querySelector('[data-delete-size]').textContent = preview.size_label;
+			options.querySelector('[data-delete-last]').hidden = !preview.removes_title;
+			show('delete');
+			options.querySelector('[data-section="delete"] [data-show="menu"]').focus();
+		};
+		const confirmDelete = async button => {
+			button.textContent = 'Deleting…';
+			try {
+				const result = await send('DELETE', deletion);
+				if (result.warnings.length) window.alert(result.warnings.join('\n'));
+				if (result.removes_title && document.querySelector('[data-title-page]')) location.replace(result.redirect);
+				else location.reload();
+			} catch (error) {
+				button.textContent = 'Delete file';
+				// No answer, or a proxy gave up while the server was still working.
+				if (!error.status || [502, 504].includes(error.status)) {
+					throw new Error('The request did not finish. The file may have been deleted; reload to check.');
+				}
+				throw error;
+			}
+		};
+
+		document.addEventListener('click', event => {
+			const button = event.target.closest('button, a');
+			if (!button) return;
+			const { dataset } = button;
+			if (dataset.options) {
+				openWith(options, dataset.options).then(() => {
+					// On the title's own page its link would lead nowhere.
+					const page = document.querySelector('[data-title-page]')?.dataset.titlePage;
+					const link = options.querySelector('[data-title-link]');
+					if (link?.dataset.titleLink === page) link.closest('li').remove();
+				}).catch(() => location.reload());
+			} else if (dataset.progress && options.contains(button)) {
+				attempt(button, async () => {
+					await send('PUT', dataset.progress);
+					location.reload();
+				});
+			} else if (dataset.show) {
+				show(dataset.show);
+			} else if (dataset.delete) {
+				attempt(button, async () => {
+					await askDelete(dataset.delete);
+					button.disabled = false;
+				});
+			} else if ('deleteConfirm' in dataset) {
+				attempt(button, () => confirmDelete(button));
+			} else if (dataset.removeTag) {
+				attempt(button, async () => {
+					await send('DELETE', options.querySelector('[data-tags]').dataset.tags + encodeURIComponent(dataset.removeTag));
+					location.reload();
+				});
+			}
+		});
+
+		options.addEventListener('submit', event => {
+			const form = event.target;
+			if (form.method === 'dialog') return;
+			event.preventDefault();
+			const { submitter } = event;
+			if ('addTag' in form.dataset) {
+				attempt(submitter, async () => {
+					const tag = form.elements.tag.value.trim();
+					if (!tag) throw new Error('Enter a tag first.');
+					await send('PUT', options.querySelector('[data-tags]').dataset.tags + encodeURIComponent(tag));
+					location.reload();
+				});
+				return;
+			}
+			attempt(submitter, async () => {
+				const { titleId, entryId, fileName } = form.dataset;
+				const { name, sort, cover } = form.elements;
+				const query = values => new URLSearchParams({ ...(entryId && { eid: entryId }), ...values });
+				if (name.value.trim() !== name.defaultValue) {
+					// The server needs a name; the file name counts as "not set".
+					const value = encodeURIComponent(name.value.trim() || fileName);
+					await send('PUT', `/api/admin/display_name/${titleId}/${value}?${query({})}`);
+				}
+				if (sort.value.trim() !== sort.defaultValue) {
+					await send('PUT', `/api/admin/sort_title/${titleId}?${query(sort.value.trim() && { name: sort.value.trim() })}`);
+				}
+				if (cover.files.length) {
+					const body = new FormData();
+					body.append('file', cover.files[0]);
+					await send('POST', `/api/admin/upload/cover?${query({ tid: titleId })}`, body);
+				}
+				location.reload();
+			});
+		});
+	}
+
+	// ---------- library search ----------
+
+	const search = $('library-search');
+	if (search) {
+		const titles = [...$('titles').querySelectorAll('[data-search]')];
+		let request = null;
+		let timer;
+		const apply = () => {
+			const query = search.value.trim().toLowerCase();
+			let found = 0;
+			for (const title of titles) {
+				title.hidden = !title.dataset.search.includes(query);
+				if (!title.hidden) found++;
+			}
+			$('titles-heading').hidden = !query || !found;
+			clearTimeout(timer);
+			request?.abort();
+			// Keep the search in the address, so returning from the reader restores it.
+			const address = new URL(location.href);
+			if (query) address.searchParams.set('q', search.value.trim());
+			else address.searchParams.delete('q');
+			if (address.href !== location.href) history.replaceState(history.state, '', address);
+			if (!query) {
+				$('entry-results').replaceChildren();
+				$('search-status').hidden = true;
+				return;
+			}
+			timer = setTimeout(async () => {
+				request = new AbortController();
+				try {
+					const response = await fetch(`/library/entries?${new URLSearchParams({ q: query })}`, { signal: request.signal });
+					if (!response.ok) throw new Error(response.statusText);
+					$('entry-results').innerHTML = await response.text();
+					const entries = Number($('entry-results').querySelector('[data-total]')?.dataset.total ?? 0);
+					$('search-status').textContent = `${found} ${found === 1 ? 'title' : 'titles'}, ${entries} ${entries === 1 ? 'entry' : 'entries'}`;
+				} catch (error) {
+					if (error.name === 'AbortError') return;
+					$('search-status').textContent = 'Entries could not be searched.';
+				}
+				$('search-status').hidden = false;
+			}, 200);
+		};
+		search.addEventListener('input', apply);
+		search.value = new URLSearchParams(location.search).get('q') ?? '';
+		if (search.value) apply();
+	}
+
+	// ---------- choosing several entries ----------
+
+	const bar = $('select-bar');
+	if (bar) {
+		const list = $('contents');
+		const entries = [...list.querySelectorAll('[data-entry]:not(:has(.is-broken))')];
+		const selected = () => entries.filter(entry => entry.getAttribute('aria-selected') === 'true');
+		const count = () => {
+			$('select-count').textContent = `${selected().length} selected`;
+		};
+		const select = (entry, on) => {
+			entry.setAttribute('aria-selected', on);
+			count();
+		};
+		const setMode = on => {
+			bar.hidden = !on;
+			list.classList.toggle('selecting', on);
+			entries.forEach(entry => on ? select(entry, false) : entry.removeAttribute('aria-selected'));
+		};
+		document.addEventListener('click', async event => {
+			const action = event.target.closest('[data-select]')?.dataset.select;
+			if (action === 'start') {
+				options.close();
+				setMode(true);
+			} else if (action === 'done') {
+				setMode(false);
+			} else if (action === 'all') {
+				const all = selected().length < entries.length;
+				entries.forEach(entry => select(entry, all));
+			} else if (action) {
+				const ids = selected().map(entry => entry.dataset.entry);
+				if (!ids.length) return;
+				const title = document.querySelector('[data-title-page]').dataset.titlePage;
+				try {
+					const response = await fetch(`/api/bulk_progress/${action}/${title}`, {
+						method: 'PUT',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ ids }),
+					});
+					const data = await response.json();
+					if (!data.success) throw new Error(data.error);
+					location.reload();
+				} catch (error) {
+					$('select-count').textContent = `Failed: ${error.message}`;
+				}
+			} else if (list.classList.contains('selecting')) {
+				const entry = event.target.closest('[data-entry]');
+				if (!entry) return;
+				event.preventDefault();
+				if (entries.includes(entry)) select(entry, entry.getAttribute('aria-selected') !== 'true');
+			}
+		});
+	}
+})();

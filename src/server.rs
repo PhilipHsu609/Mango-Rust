@@ -24,12 +24,12 @@ use crate::{
     routes::{
         admin::{cache, dashboard, entries, maintenance, storage, users},
         api::{catalog, media, metadata, reading, tags},
-        book::get_book,
+        book::{entry_options, get_book, title_options, title_sheet},
         login::{api_login, get_login, logout, post_login},
         opds::{opds_index, opds_title},
         pages::{
             account::{change_password_api, change_password_page},
-            catalog::{library as library_page, list_tags_page, view_tag_page},
+            catalog::{library as library_page, list_tags_page, search_entries, view_tag_page},
             home::home,
         },
         reader::{reader, reader_continue},
@@ -285,7 +285,11 @@ pub async fn run(config: Config) -> Result<()> {
         // Protected routes (auth required)
         .route("/", get(home))
         .route("/library", get(library_page))
+        .route("/library/entries", get(search_entries))
         .route("/book/:id", get(get_book))
+        .route("/book/:id/sheet", get(title_sheet))
+        .route("/book/:id/options", get(title_options))
+        .route("/book/:id/:eid/options", get(entry_options))
         .route("/change-password", get(change_password_page))
         .route("/logout", get(logout))
         // Tags routes
