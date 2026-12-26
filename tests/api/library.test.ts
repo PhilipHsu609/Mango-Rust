@@ -56,6 +56,9 @@ describe('Catalog API', () => {
       const bytes = new Uint8Array(await response.arrayBuffer());
       expect([...bytes.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
     }
+    const preview = await api.get(`/api/page/${title.id}/${entry.id}/1?preview`);
+    expect(preview.status).toBe(200);
+    expect(preview.headers.get('content-type')).toBe('image/jpeg');
     for (const page of [0, 11]) {
       const response = await api.get(`/api/page/${title.id}/${entry.id}/${page}`);
       expect(response.status).toBe(500);

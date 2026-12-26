@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Multipart, Path, State},
+    extract::{Multipart, Path, Query, State},
     http::{header, StatusCode},
     response::IntoResponse,
     Json,
@@ -13,12 +13,19 @@ fn page_index(page: i32) -> Option<usize> {
     usize::try_from(page.checked_sub(1)?).ok()
 }
 
+#[derive(Deserialize)]
+pub struct PageQuery {
+    /// Send a small JPEG instead of the original image.
+    preview: Option<String>,
+}
+
 /// API route: GET /api/page/:tid/:eid/:page
 /// Serves a specific page image from an entry
-#[utoipa::path(get, path = "/api/page/{tid}/{eid}/{page}", tag = "reader", summary = "Get a page image", params(("tid" = String, Path, description = "Title ID"), ("eid" = String, Path, description = "Entry ID"), ("page" = i32, Path, description = "Page number")), responses((status = 200, description = "Page image returned")))]
+#[utoipa::path(get, path = "/api/page/{tid}/{eid}/{page}", tag = "reader", summary = "Get a page image", params(("tid" = String, Path, description = "Title ID"), ("eid" = String, Path, description = "Entry ID"), ("page" = i32, Path, description = "Page number"), ("preview" = Option<String>, Query, description = "Present to get a small JPEG instead of the original image")), responses((status = 200, description = "Page image returned")))]
 pub async fn get_page(
     State(state): State<AppState>,
     Path((title_id, entry_id, page)): Path<(String, String, String)>,
+    Query(query): Query<PageQuery>,
     headers: axum::http::HeaderMap,
 ) -> Result<axum::response::Response> {
     let page = match page.parse::<i32>() {
@@ -59,6 +66,12 @@ pub async fn get_page(
     };
 
     let image_data = match media::get_page(entry, page_idx).await {
+        Ok(image_data) if query.preview.is_some() => match media::shrink(image_data).await {
+            Ok(preview) => preview,
+            Err(error) => {
+                return Ok((StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response())
+            }
+        },
         Ok(image_data) => image_data,
         Err(error) => {
             return Ok((StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response())
@@ -373,7 +386,7 @@ pub struct CoverUploadQuery {
 pub async fn upload_cover(
     State(state): State<AppState>,
     AdminOnly(_username): AdminOnly,
-    axum::extract::Query(query): axum::extract::Query<CoverUploadQuery>,
+    Query(query): Query<CoverUploadQuery>,
     mut multipart: Multipart,
 ) -> axum::response::Response {
     let result: Result<()> = async {

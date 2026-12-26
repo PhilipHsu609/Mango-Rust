@@ -115,11 +115,11 @@
           </label>
           <label class="flex items-center justify-between py-3">Right to left<input id="right-to-left" type="checkbox" class="toggle toggle-primary"></label>
           <label class="flex items-center justify-between py-3">Page turn animation<input id="animate" type="checkbox" class="toggle toggle-primary"></label>
-          <label class="block py-3">
-            <span class="mb-2 flex justify-between"><span>Pages to load ahead</span><span id="preload-value" class="text-dim"></span></span>
-            <input id="preload" type="range" min="0" max="5" class="range range-primary range-sm w-full">
-          </label>
         </div>
+        <label class="block py-3">
+          <span class="mb-2 flex justify-between"><span>Pages to load ahead</span><span id="preload-value" class="text-dim"></span></span>
+          <input id="preload" type="range" min="0" max="10" class="range range-primary range-sm w-full">
+        </label>
         <p class="pt-3 text-xs break-all opacity-50">{{ entry.path }}</p>
       </div>
       {% include "partials/sheet-close.html" %}
@@ -141,7 +141,7 @@
   </dialog>
 
   <script src="/static/js/sheet.js?v=2"></script>
-  <script src="/static/js/reader.js?v=3"></script>
+  <script src="/static/js/reader.js?v=4"></script>
 </body>
 
 </html>

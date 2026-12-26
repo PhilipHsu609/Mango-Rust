@@ -16,7 +16,7 @@
 		mode: stored('mode', 'continuous') === 'paged' ? 'paged' : 'continuous',
 		fit: stored('fitType', 'vert'),
 		gap: Number(stored('margin', 5)),
-		preload: Number(stored('preloadLookahead', 3)),
+		preload: Number(stored('preloadLookahead', 5)),
 		animate: stored('enableFlipAnimation', 'true') === 'true',
 		rightToLeft: stored('enableRightToLeft', 'false') === 'true',
 	};
@@ -135,7 +135,7 @@
 			image.decoding = 'async';
 			image.fetchPriority = 'low';
 			image.className = 'size-full object-cover';
-			image.dataset.src = pageUrl(number);
+			image.dataset.src = `${pageUrl(number)}?preview`;
 			button.append(image);
 			strip.append(button);
 			stripObserver.observe(image);
@@ -151,25 +151,73 @@
 
 	// ---------- pages ----------
 
-	/** Scroll mode: every page has its final size up front and loads when near. */
-	const pageObserver = new IntersectionObserver(entries => {
-		for (const { target, isIntersecting } of entries) {
-			if (!isIntersecting) continue;
-			target.src = target.dataset.src;
-			pageObserver.unobserve(target);
+	/**
+	 * Scroll mode: every page has its final size up front. Pages load in reading
+	 * order: on a slow connection, pages loading side by side would all arrive
+	 * late, including the one on the screen.
+	 */
+	const loading = new Set();
+	const loaded = new Set();
+	const loadPages = () => {
+		if (!ready || prefs.mode === 'paged') return;
+		const box = number => pages.children[number - 1].getBoundingClientRect();
+		const wanted = [];
+		let visible = 0;
+		for (let number = current; number <= total; number++) {
+			const onScreen = box(number).top < innerHeight;
+			if (!onScreen && number > current + prefs.preload) break;
+			wanted.push(number);
+			if (onScreen) visible++;
 		}
-	}, { rootMargin: '150% 0px' });
+		if (current > 1) {
+			// The page before may still show above the current one. Otherwise it is
+			// only worth loading once nothing else is, for scrolling back.
+			if (box(current - 1).bottom > 0) {
+				wanted.unshift(current - 1);
+				visible++;
+			} else if (wanted.every(number => loaded.has(number))) {
+				wanted.push(current - 1);
+			}
+		}
+
+		for (const number of loading) {
+			if (wanted.includes(number)) continue;
+			pages.children[number - 1].removeAttribute('src');
+			loading.delete(number);
+		}
+		const shown = wanted.slice(0, visible);
+		for (const [index, number] of wanted.entries()) {
+			// One by one on the screen; then two at once ahead, so a fast connection
+			// does not wait for the disk in between.
+			if (shown.some(page => loading.has(page)) || (index >= visible && loading.size >= 2)) break;
+			if (loading.has(number) || loaded.has(number)) continue;
+			loading.add(number);
+			pages.children[number - 1].src = pageUrl(number);
+		}
+	};
+	const pageLoaded = event => {
+		const number = [...pages.children].indexOf(event.target) + 1;
+		loading.delete(number);
+		loaded.add(number);
+		loadPages();
+	};
+	pages.addEventListener('load', pageLoaded, true);
+	pages.addEventListener('error', pageLoaded, true);
 
 	const buildPages = dimensions => {
+		// The first page may still be loading. Moving its image keeps that going.
+		const first = $('first-page');
+		const opened = current;
 		dimensions.forEach(({ width, height }, index) => {
-			const image = document.createElement('img');
+			const image = index + 1 === opened ? first : document.createElement('img');
 			image.alt = `Page ${index + 1}`;
 			image.width = width || 1000;
 			image.height = height || 1000;
-			if (width && width < 50) image.className = 'spine';
-			image.dataset.src = pageUrl(index + 1);
+			image.className = width && width < 50 ? 'spine' : '';
 			pages.append(image);
 		});
+		first.removeAttribute('id');
+		(first.complete ? loaded : loading).add(opened);
 	};
 
 	const goTo = number => {
@@ -183,18 +231,27 @@
 	};
 
 	const preloaded = new Set();
+	/** Load the next pages one after another, until another page is shown. */
+	const preload = async shown => {
+		const last = Math.min(current + prefs.preload, total);
+		for (let number = current + 1; number <= last && shown.isConnected; number++) {
+			if (preloaded.has(number)) continue;
+			preloaded.add(number);
+			await new Promise(resolve => {
+				const image = new Image();
+				image.onload = image.onerror = resolve;
+				image.src = pageUrl(number);
+			});
+		}
+	};
 	const showSingle = direction => {
 		const image = document.createElement('img');
 		image.alt = `Page ${current}`;
+		image.addEventListener('load', () => preload(image));
 		image.src = pageUrl(current);
 		if (direction && prefs.animate) image.className = direction > 0 ? 'from-right' : 'from-left';
 		single.replaceChildren(image);
 		scrollTo(0, 0);
-		for (let number = current + 1; number <= Math.min(current + prefs.preload, total); number++) {
-			if (preloaded.has(number)) continue;
-			preloaded.add(number);
-			new Image().src = pageUrl(number);
-		}
 	};
 	/** `side` is 1 for the right of the screen and -1 for the left. */
 	const flip = side => {
@@ -223,13 +280,12 @@
 		single.dataset.fit = prefs.fit;
 		root.style.setProperty('--page-gap', `${prefs.gap}px`);
 		if (paged) {
-			pageObserver.disconnect();
 			showSingle();
 		} else {
 			single.replaceChildren();
 			pages.children[current - 1].scrollIntoView();
-			for (const image of pages.children) if (!image.src) pageObserver.observe(image);
 			shownAt = scrollY;
+			loadPages();
 		}
 	};
 
@@ -242,6 +298,7 @@
 		while (number > 1 && pages.children[number - 1].getBoundingClientRect().top > line) number--;
 		if (pages.lastElementChild.getBoundingClientRect().bottom <= innerHeight) number = total;
 		setCurrent(number);
+		loadPages();
 		if (!controls.hidden && Math.abs(scrollY - shownAt) > 60) toggleControls(false);
 	};
 	let ticking = false;
@@ -253,6 +310,7 @@
 			trackScroll();
 		});
 	}, { passive: true });
+	addEventListener('resize', loadPages);
 
 	// ---------- events ----------
 
@@ -339,7 +397,6 @@
 			return;
 		}
 		history.scrollRestoration = 'manual';
-		$('first-page').remove();
 		ready = true;
 		applyMode();
 		pageChanged();
