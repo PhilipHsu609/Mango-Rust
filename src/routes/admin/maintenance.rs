@@ -6,12 +6,11 @@ use axum::{
     Json,
 };
 use serde::Serialize;
-use std::{
-    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
-    time::Instant,
-};
+use std::time::Instant;
 
-use crate::{auth::AdminOnly, error::Result, routes::presentation::render_error, AppState};
+use crate::{
+    auth::AdminOnly, error::Result, library::media, routes::presentation::render_error, AppState,
+};
 
 /// Response for library scan endpoint
 #[derive(Serialize)]
@@ -225,26 +224,13 @@ pub async fn missing_items_page(
     Ok(Html(template.render().map_err(render_error)?))
 }
 
-/// Global thumbnail generation state
-static THUMBNAIL_GENERATING: AtomicBool = AtomicBool::new(false);
-static THUMBNAIL_CURRENT: AtomicUsize = AtomicUsize::new(0);
-static THUMBNAIL_TOTAL: AtomicUsize = AtomicUsize::new(0);
-
 /// GET /api/admin/thumbnail_progress - Get thumbnail generation progress
 #[utoipa::path(get, path = "/api/admin/thumbnail_progress", tag = "admin", summary = "Get thumbnail progress", responses((status = 200, description = "Thumbnail progress returned")))]
 pub async fn thumbnail_progress(
     AdminOnly(_username): AdminOnly,
 ) -> Result<Json<serde_json::Value>> {
-    let total = THUMBNAIL_TOTAL.load(Ordering::SeqCst);
-    let current = THUMBNAIL_CURRENT.load(Ordering::SeqCst);
-    let progress = if total == 0 {
-        0.0
-    } else {
-        (current as f64 / total as f64).min(1.0)
-    };
-
     Ok(Json(serde_json::json!({
-        "progress": progress
+        "progress": media::prepare_progress()
     })))
 }
 
@@ -265,47 +251,10 @@ pub async fn generate_thumbnails(
     State(state): State<AppState>,
     AdminOnly(_username): AdminOnly,
 ) -> axum::response::Response {
-    if THUMBNAIL_GENERATING
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
-        return StatusCode::OK.into_response();
-    }
-    THUMBNAIL_CURRENT.store(0, Ordering::SeqCst);
-
-    let lib = state.library.load();
-    let mut entries_to_process: Vec<(String, String)> = Vec::new();
-
-    for title in lib.all_titles() {
-        for entry in &title.entries {
-            entries_to_process.push((title.id.clone(), entry.id.clone()));
-        }
-    }
-
-    THUMBNAIL_TOTAL.store(entries_to_process.len(), Ordering::SeqCst);
-    drop(lib);
-
-    let state_clone = state.clone();
     tokio::spawn(async move {
-        let lib = state_clone.library.load();
-        let db = state_clone.storage.pool();
-
-        for (i, (title_id, entry_id)) in entries_to_process.iter().enumerate() {
-            THUMBNAIL_CURRENT.store(i + 1, Ordering::SeqCst);
-
-            if let Some(entry) = lib.get_entry(title_id, entry_id) {
-                if let Ok(Some(_)) = crate::library::media::get_thumbnail(entry_id, db).await {
-                    continue;
-                }
-
-                if let Err(e) = crate::library::media::generate_thumbnail(entry, db).await {
-                    tracing::warn!("Failed to generate thumbnail for {}: {}", entry_id, e);
-                }
-            }
+        if let Err(error) = media::prepare_entries(&state.library, &state.storage).await {
+            tracing::error!("Preparing covers and page sizes failed: {}", error);
         }
-
-        THUMBNAIL_GENERATING.store(false, Ordering::SeqCst);
-        tracing::info!("Thumbnail generation completed");
     });
 
     StatusCode::OK.into_response()

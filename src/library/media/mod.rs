@@ -1,7 +1,9 @@
 mod archive;
+mod prepare;
 mod thumbnail;
 
 pub(super) use archive::image_list;
+pub use prepare::{prepare_entries, prepare_progress, spawn_periodic_preparation};
 pub use thumbnail::{generate_thumbnail, get_thumbnail};
 
 use std::path::Path;
@@ -28,16 +30,44 @@ pub async fn get_page(entry: &Entry, page: usize) -> Result<Vec<u8>> {
 }
 
 /// Dimensions of the pages that can be measured without reading them fully,
-/// in page order. Use `get_page` and `image_dimensions` for the rest.
-pub async fn quick_page_dimensions(entry: &Entry) -> Result<Vec<Option<(u32, u32)>>> {
+/// in page order.
+async fn quick_page_dimensions(entry: &Entry) -> Result<Vec<Option<(u32, u32)>>> {
     if entry.path.is_dir() {
         return Ok(vec![None; entry.image_files.len()]);
     }
     archive::zip_page_dimensions(&entry.path, &entry.image_files).await
 }
 
+/// Width and height of every page, or `None` for pages that cannot be measured.
+pub async fn measure_pages(entry: &Entry) -> Vec<Option<(u32, u32)>> {
+    // Reading every page in full is slow, so measure what we can from the image
+    // headers. Failures are logged by the full read below.
+    let quick = quick_page_dimensions(entry).await.unwrap_or_default();
+    let mut dimensions = Vec::with_capacity(entry.pages);
+    for page in 0..entry.pages {
+        if let Some(size) = quick.get(page).copied().flatten() {
+            dimensions.push(Some(size));
+            continue;
+        }
+        dimensions.push(match get_page(entry, page).await {
+            Ok(data) => {
+                let size = image_dimensions(&data);
+                if size.is_none() {
+                    tracing::warn!("Unknown dimensions of page {} of {}", page, entry.id);
+                }
+                size
+            }
+            Err(error) => {
+                tracing::error!("Failed to read page {} of {}: {}", page, entry.id, error);
+                None
+            }
+        });
+    }
+    dimensions
+}
+
 /// Get image dimensions from the start of the image data, without decoding it.
-pub fn image_dimensions(data: &[u8]) -> Option<(u32, u32)> {
+fn image_dimensions(data: &[u8]) -> Option<(u32, u32)> {
     image::ImageReader::new(std::io::Cursor::new(data))
         .with_guessed_format()
         .ok()?

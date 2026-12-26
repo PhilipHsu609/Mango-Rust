@@ -144,7 +144,7 @@ async fn deleting_an_entry_removes_its_file_rows_and_metadata_keys() {
     .unwrap();
     fixture
         .storage
-        .save_dimensions(&entry_id, &[(0, 10, 20)])
+        .save_dimensions(&entry_id, &[(10, 20)])
         .await
         .unwrap();
 

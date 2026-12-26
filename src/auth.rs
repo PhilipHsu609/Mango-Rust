@@ -49,7 +49,7 @@ pub async fn require_auth(
                 return next.run(request).await;
             }
             Ok(None) => {
-                let _ = session.delete().await;
+                let _ = session.flush().await;
             }
             Err(error) => tracing::error!("Error verifying token: {}", error),
         }
