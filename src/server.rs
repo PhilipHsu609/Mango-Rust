@@ -190,9 +190,8 @@ pub async fn run(config: Config) -> Result<()> {
     tracing::info!("Library path: {}", config.library_path.display());
 
     // Initialize storage (connects to database, runs migrations)
-    let database_url = config.database_url();
-    tracing::info!("Connecting to database: {}", database_url);
-    let storage = Storage::new(&database_url).await?;
+    let storage = Storage::new(&config.db_path).await?;
+    storage.init_admin_if_needed().await?;
     tracing::info!("Database initialized at {}", config.db_path.display());
 
     // Wrap config in Arc early (needed for periodic scanner)
