@@ -34,3 +34,17 @@ document.getElementById('change-password')?.addEventListener('submit', async eve
 	}
 	button.disabled = false;
 });
+
+document.getElementById('logout-others')?.addEventListener('click', async ({ target }) => {
+	const message = document.getElementById('logout-others-message');
+	target.disabled = true;
+	message.textContent = '';
+	try {
+		const response = await fetch(`${BASE}api/user/logout-other-devices`, { method: 'POST' });
+		if (!response.ok) throw new Error(await response.text());
+		message.textContent = 'Your other devices are logged out.';
+	} catch {
+		message.textContent = 'That did not work. Your other devices are still logged in.';
+	}
+	target.disabled = false;
+});

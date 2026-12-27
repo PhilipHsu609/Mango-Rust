@@ -1,8 +1,9 @@
 use askama::Template;
 use axum::{extract::State, response::Html};
+use tower_sessions::Session;
 
 use crate::{
-    auth::User,
+    auth::{keep_session, User},
     error::Result,
     routes::presentation::{render_error, NavigationState},
     AppState,
@@ -35,14 +36,15 @@ pub struct ChangePasswordRequest {
 }
 
 /// POST /api/user/change-password - Change user's password (requires authentication)
+/// Ends the user's other sessions.
 #[utoipa::path(post, path = "/api/user/change-password", tag = "users", summary = "Change password", request_body = ChangePasswordRequest, responses((status = 200, description = "Password changed")))]
 pub async fn change_password_api(
     State(state): State<AppState>,
+    session: Session,
     user: User,
     axum::Json(request): axum::Json<ChangePasswordRequest>,
 ) -> Result<axum::http::StatusCode> {
-    // Change the password
-    state
+    let token = state
         .storage
         .change_password(
             &user.username,
@@ -50,6 +52,21 @@ pub async fn change_password_api(
             &request.new_password,
         )
         .await?;
+    keep_session(&session, token).await?;
+
+    Ok(axum::http::StatusCode::OK)
+}
+
+/// POST /api/user/logout-other-devices - End all sessions of the user but this one
+#[utoipa::path(post, path = "/api/user/logout-other-devices", tag = "users", summary = "Log out other devices", responses((status = 200, description = "Other sessions ended")))]
+pub async fn logout_other_devices(
+    State(state): State<AppState>,
+    session: Session,
+    user: User,
+) -> Result<axum::http::StatusCode> {
+    let token = state.storage.renew_token(&user.username).await?;
+    keep_session(&session, token).await?;
+    tracing::info!("Ended the other sessions of user: {}", user.username);
 
     Ok(axum::http::StatusCode::OK)
 }

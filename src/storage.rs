@@ -1,9 +1,10 @@
-use bcrypt::{hash, verify, DEFAULT_COST};
 use sqlx::{sqlite::SqlitePool, Row};
 use std::path::Path;
+use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::error::{Error, Result};
+use crate::passwords::Passwords;
 
 /// A missing title or entry record returned by the admin API.
 #[derive(Debug, Clone, serde::Serialize)]
@@ -25,6 +26,7 @@ pub struct StoredDimension {
 #[derive(Clone)]
 pub struct Storage {
     pool: SqlitePool,
+    passwords: Arc<Passwords>,
 }
 
 fn validate_username(username: &str) -> Result<()> {
@@ -113,7 +115,10 @@ impl Storage {
             .execute(&pool)
             .await?;
 
-        Ok(Self { pool })
+        Ok(Self {
+            pool,
+            passwords: Arc::default(),
+        })
     }
 
     /// Create initial admin user with random password if no users exist
@@ -126,7 +131,7 @@ impl Storage {
 
         if count == 0 {
             let random_password = generate_random_password();
-            let password_hash = hash_password(&random_password)?;
+            let password_hash = self.passwords.hash(&random_password).await?;
 
             sqlx::query(
                 "INSERT INTO users (username, password, token, admin) VALUES (?, ?, NULL, 1)",
@@ -155,36 +160,36 @@ impl Storage {
             .fetch_optional(&self.pool)
             .await?;
 
-        if let Some(row) = row {
-            let password_hash: String = row.get("password");
-
-            // Verify password
-            if !verify_password(password, &password_hash)? {
-                tracing::debug!("Password verification failed for user: {}", username);
-                return Ok(None);
-            }
-
-            tracing::debug!("User {} verified successfully", username);
-
-            // Return existing token or generate new one
-            let token: Option<String> = row.get("token");
-            if let Some(existing_token) = token {
-                return Ok(Some(existing_token));
-            }
-
-            // Generate new token
-            let new_token = Uuid::new_v4().to_string();
-            sqlx::query("UPDATE users SET token = ? WHERE username = ?")
-                .bind(&new_token)
-                .bind(username)
-                .execute(&self.pool)
-                .await?;
-
-            Ok(Some(new_token))
-        } else {
-            tracing::debug!("User not found: {}", username);
-            Ok(None)
+        let (hash, token): (Option<String>, Option<String>) = match row {
+            Some(row) => (Some(row.get("password")), row.get("token")),
+            None => (None, None),
+        };
+        if !self.passwords.verify(username, password, hash).await? {
+            return Ok(None);
         }
+        if token.is_some() {
+            return Ok(token);
+        }
+        // Another first login may have stored a token meanwhile; both must share it.
+        let token = sqlx::query_scalar(
+            "UPDATE users SET token = COALESCE(token, ?) WHERE username = ? RETURNING token",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(username)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(token)
+    }
+
+    /// Give a user a new token, which ends every session that holds the old one.
+    pub async fn renew_token(&self, username: &str) -> Result<String> {
+        let token = Uuid::new_v4().to_string();
+        sqlx::query("UPDATE users SET token = ? WHERE username = ?")
+            .bind(&token)
+            .bind(username)
+            .execute(&self.pool)
+            .await?;
+        Ok(token)
     }
 
     /// Verify session token, return username on success
@@ -237,7 +242,7 @@ impl Storage {
     pub async fn create_user(&self, username: &str, password: &str, is_admin: bool) -> Result<()> {
         validate_username(username)?;
         validate_password(password)?;
-        let password_hash = hash_password(password)?;
+        let password_hash = self.passwords.hash(password).await?;
         let admin_flag = if is_admin { 1 } else { 0 };
 
         sqlx::query("INSERT INTO users (username, password, token, admin) VALUES (?, ?, NULL, ?)")
@@ -252,30 +257,34 @@ impl Storage {
     }
 
     /// Update user information
-    /// Matches original Storage#update_user
+    /// Matches original Storage#update_user, but a new password ends the user's
+    /// sessions. Returns the new token in that case.
     pub async fn update_user(
         &self,
         original_username: &str,
         new_username: &str,
         password: Option<&str>,
         is_admin: bool,
-    ) -> Result<()> {
+    ) -> Result<Option<String>> {
         validate_username(new_username)?;
         let password = password.filter(|password| !password.is_empty());
         let admin_flag = if is_admin { 1 } else { 0 };
 
-        if let Some(new_password) = password {
+        let token = if let Some(new_password) = password {
             validate_password(new_password)?;
-            let password_hash = hash_password(new_password)?;
+            let password_hash = self.passwords.hash(new_password).await?;
+            let token = Uuid::new_v4().to_string();
             sqlx::query(
-                "UPDATE users SET username = ?, password = ?, admin = ? WHERE username = ?",
+                "UPDATE users SET username = ?, password = ?, token = ?, admin = ? WHERE username = ?",
             )
             .bind(new_username)
             .bind(&password_hash)
+            .bind(&token)
             .bind(admin_flag)
             .bind(original_username)
             .execute(&self.pool)
             .await?;
+            Some(token)
         } else {
             sqlx::query("UPDATE users SET username = ?, admin = ? WHERE username = ?")
                 .bind(new_username)
@@ -283,20 +292,22 @@ impl Storage {
                 .bind(original_username)
                 .execute(&self.pool)
                 .await?;
-        }
+            None
+        };
 
         tracing::info!("Updated user: {} -> {}", original_username, new_username);
-        Ok(())
+        Ok(token)
     }
 
     /// Change user's password
-    /// Verifies current password before allowing the change
+    /// Verifies current password before allowing the change, which ends the
+    /// user's sessions. Returns the new token.
     pub async fn change_password(
         &self,
         username: &str,
         current_password: &str,
         new_password: &str,
-    ) -> Result<()> {
+    ) -> Result<String> {
         validate_password(new_password)?;
         // First, get the current password hash
         let row: Option<(String,)> =
@@ -310,24 +321,30 @@ impl Storage {
             .0;
 
         // Verify the current password
-        if !verify_password(current_password, &current_hash)? {
+        if !self
+            .passwords
+            .verify(username, current_password, Some(current_hash))
+            .await?
+        {
             return Err(Error::BadRequest(
                 "Current password is incorrect".to_string(),
             ));
         }
 
         // Hash the new password
-        let new_hash = hash_password(new_password)?;
+        let new_hash = self.passwords.hash(new_password).await?;
 
         // Update the password
-        sqlx::query("UPDATE users SET password = ? WHERE username = ?")
+        let token = Uuid::new_v4().to_string();
+        sqlx::query("UPDATE users SET password = ?, token = ? WHERE username = ?")
             .bind(&new_hash)
+            .bind(&token)
             .bind(username)
             .execute(&self.pool)
             .await?;
 
         tracing::info!("Password changed for user: {}", username);
-        Ok(())
+        Ok(token)
     }
 
     /// Delete a user
@@ -706,18 +723,6 @@ impl Storage {
             .await?;
         Ok(ids.into_iter().collect())
     }
-}
-
-/// Hash a password using bcrypt (matches original Mango's hash_password function)
-fn hash_password(password: &str) -> Result<String> {
-    hash(password, DEFAULT_COST)
-        .map_err(|e| Error::Internal(format!("Password hashing failed: {}", e)))
-}
-
-/// Verify a password against a hash (matches original Mango's verify_password function)
-fn verify_password(password: &str, hash: &str) -> Result<bool> {
-    verify(password, hash)
-        .map_err(|e| Error::Internal(format!("Password verification failed: {}", e)))
 }
 
 /// Generate a random password for initial admin (matches original random_str behavior)

@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod config;
 pub mod library;
+mod passwords;
 pub mod routes;
 pub mod server;
 pub mod storage;
@@ -53,6 +54,9 @@ pub mod error {
         #[error("Forbidden: {0}")]
         Forbidden(String),
 
+        #[error("Too many attempts. Try again in {}.", if *.0 > 90 { format!("{} minutes", .0.div_ceil(60)) } else { format!("{} seconds", .0) })]
+        TooManyAttempts(u64),
+
         #[error("Internal server error: {0}")]
         Internal(String),
     }
@@ -64,6 +68,7 @@ pub mod error {
                 Error::BadRequest(_) => StatusCode::BAD_REQUEST,
                 Error::Conflict(_) => StatusCode::CONFLICT,
                 Error::Forbidden(_) => StatusCode::FORBIDDEN,
+                Error::TooManyAttempts(_) => StatusCode::TOO_MANY_REQUESTS,
                 Error::Database(_)
                 | Error::Io(_)
                 | Error::Internal(_)

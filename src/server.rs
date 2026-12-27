@@ -14,12 +14,12 @@ use tower_http::{
     services::{ServeDir, ServeFile},
     trace::TraceLayer,
 };
-use tower_sessions::{Expiry, Session, SessionManagerLayer};
+use tower_sessions::{ExpiredDeletion, Expiry, Session, SessionManagerLayer};
 use tower_sessions_sqlx_store::SqliteStore;
 use utoipa::OpenApi;
 
 use crate::{
-    auth::{require_auth, SESSION_TOKEN_KEY},
+    auth::{is_logged_in, require_auth, SESSION_TOKEN_KEY},
     config::Config,
     error::Result,
     library::{media::spawn_periodic_preparation, scan::spawn_periodic_scanner, Library},
@@ -31,7 +31,7 @@ use crate::{
         login::{api_login, get_login, logout, post_login},
         opds::{opds_index, opds_title},
         pages::{
-            account::{change_password_api, change_password_page},
+            account::{change_password_api, change_password_page, logout_other_devices},
             catalog::{library as library_page, list_tags_page, search_entries, view_tag_page},
             home::home,
         },
@@ -104,7 +104,7 @@ const SESSION_RENEWED_KEY: &str = "renewed";
 // on reads too, so its stored expiry and browser cookie roll together. Once a day
 // is enough; renewing writes to the database, and a page loads dozens of covers.
 async fn refresh_active_session(session: Session, request: Request<Body>, next: Next) -> Response {
-    if session.id().is_some() && !session.is_empty().await {
+    if session.id().is_some() && is_logged_in(&session).await {
         let today = time::OffsetDateTime::now_utc().unix_timestamp() / 86400;
         // Storing a changed value marks the session as modified.
         if let Err(error) = session.insert(SESSION_RENEWED_KEY, today).await {
@@ -275,6 +275,16 @@ pub async fn run(config: Config) -> Result<()> {
         .await
         .map_err(|e| crate::error::Error::Internal(format!("Session migration failed: {}", e)))?;
 
+    let expired_sessions = session_store.clone();
+    tokio::spawn(async move {
+        loop {
+            if let Err(error) = expired_sessions.delete_expired().await {
+                tracing::warn!("Failed to delete expired sessions: {}", error);
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(86400)).await;
+        }
+    });
+
     // Create application state
     let app_state = AppState {
         storage: storage.clone(),
@@ -419,6 +429,7 @@ pub async fn run(config: Config) -> Result<()> {
         .route("/api/dimensions/:tid/:eid", get(media::get_dimensions))
         // User API
         .route("/api/user/change-password", post(change_password_api))
+        .route("/api/user/logout-other-devices", post(logout_other_devices))
         // Admin metadata API
         .route(
             "/api/admin/sort_title/:tid",
@@ -468,9 +479,48 @@ pub async fn run(config: Config) -> Result<()> {
     tracing::info!("Server listening on {}", addr);
     tracing::info!("Visit http://{}{} to access Mango", addr, config.base_url);
 
-    axum::serve(listener, app)
-        .await
-        .map_err(|e| crate::error::Error::Internal(format!("Server error: {}", e)))?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .await
+    .map_err(|e| crate::error::Error::Internal(format!("Server error: {}", e)))?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use tower_sessions::{
+        session::{Id, Record},
+        ExpiredDeletion, SessionStore,
+    };
+    use tower_sessions_sqlx_store::SqliteStore;
+
+    /// The store compares dates as text; a mismatch would log everyone out.
+    #[tokio::test]
+    async fn the_cleanup_deletes_expired_sessions_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = crate::Storage::new(&dir.path().join("test.db"))
+            .await
+            .unwrap();
+        let store = SqliteStore::new(storage.pool().clone());
+        store.migrate().await.unwrap();
+        for days in [-2, 2, 365] {
+            let record = Record {
+                id: Id::default(),
+                data: Default::default(),
+                expiry_date: time::OffsetDateTime::now_utc() + time::Duration::days(days),
+            };
+            store.save(&record).await.unwrap();
+        }
+
+        store.delete_expired().await.unwrap();
+
+        let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tower_sessions")
+            .fetch_one(storage.pool())
+            .await
+            .unwrap();
+        assert_eq!(left, 2);
+    }
 }
