@@ -5,11 +5,11 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import type { GlobalSetupContext } from 'vitest/node';
+import type { TestProject } from 'vitest/node';
 import { startServer, type TestServer } from './helpers/server';
 import { TEST_USER } from './helpers/test-users';
 
-export default async function setup({ provide }: GlobalSetupContext) {
+export default async function setup({ provide }: TestProject) {
   const directory = await mkdtemp(path.join(tmpdir(), 'mango-test-library-'));
   const libraryPath = path.join(directory, 'library');
   let server: TestServer | undefined;
