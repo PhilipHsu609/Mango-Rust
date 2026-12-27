@@ -6,6 +6,13 @@ use super::{image_dimensions, is_image_file, page_too_large, MAX_PAGE_BYTES};
 use crate::error::Result;
 use crate::library::ordering::compare_numerically;
 
+fn unrecognized_format() -> crate::error::Error {
+    crate::error::Error::Archive(compress_tools::Error::Extraction {
+        code: None,
+        details: "Unrecognized archive format".to_string(),
+    })
+}
+
 /// Extract list of image filenames from an archive (ZIP, RAR, 7z)
 /// Uses spawn_blocking to avoid blocking the async runtime
 pub(in crate::library) async fn image_list(archive_path: &Path) -> Result<Vec<String>> {
@@ -20,9 +27,7 @@ pub(in crate::library) async fn image_list(archive_path: &Path) -> Result<Vec<St
         let mut magic = [0; 8];
         if let Err(error) = file.read_exact(&mut magic) {
             if error.kind() == std::io::ErrorKind::UnexpectedEof {
-                return Err(crate::error::Error::Archive(
-                    compress_tools::Error::Extraction("Unrecognized archive format".to_string()),
-                ));
+                return Err(unrecognized_format());
             }
             return Err(error.into());
         }
@@ -37,9 +42,7 @@ pub(in crate::library) async fn image_list(archive_path: &Path) -> Result<Vec<St
                 extension.eq_ignore_ascii_case("zip") || extension.eq_ignore_ascii_case("cbz")
             });
         if !(zip || (!is_zip_path && (rar || seven_zip))) {
-            return Err(crate::error::Error::Archive(
-                compress_tools::Error::Extraction("Unrecognized archive format".to_string()),
-            ));
+            return Err(unrecognized_format());
         }
         let central_names = if zip {
             ZipIndex::open(file.try_clone()?)

@@ -2,7 +2,7 @@
 
 This file describes what Mango-Rust protects, against whom, how well it does so today, and what to improve next.
 
-State: 2026-12-27, v0.2.17 with the memory limits that follow it. Evidence is marked **tested** (reproduced on a local server) or **code** (found by reading the source).
+State: 2026-12-27, v0.2.18 with the dependency updates that follow it. Evidence is marked **tested** (reproduced on a local server) or **code** (found by reading the source).
 
 ## Reporting a vulnerability
 
@@ -80,29 +80,30 @@ No serious weakness is known.
 | L2 | The first admin password stays in the log | **code** | Force a change at first login |
 | L3 | Passwords need only 6 characters, and only ASCII is allowed | **code** | Require 10 for new passwords; allow Unicode |
 | L5 | Links inside the library are followed, so whoever can write there can make Mango serve any file it can read | **code** | Accept as documented, or refuse links that leave the library |
-| L6 | Known advisories in dependencies, see below | OSV database | Update; check in CI |
 | L7 | Base image `alpine:latest` and most GitHub Actions are not pinned to a fixed version | **code** | Pin them; let Dependabot update them |
 
 ### Dependencies
 
-OSV lists 15 advisories for `Cargo.lock` and none for the npm packages. We found no way to exploit them here. 6 only say that a package is unmaintained or unsound in rarely used functions. Worth updating first:
+The **Dependency Audit** workflow checks all Rust and npm packages against the known advisories every Monday and whenever they change. It fails on a vulnerability, and only warns about packages that are no longer maintained.
 
-| Package | Problem | Why it has not hurt so far |
+Three advisories are accepted, with reasons in `.cargo/audit.toml`:
+
+| Package | Problem | Why it is accepted |
 |---|---|---|
-| `compress-tools` 0.15.1 | Extraction can write outside the target folder | Mango extracts to memory only |
-| `serde_json` 1.0.151 | Crafted JSON can overflow the stack | The login accepts plain text fields only |
-| `libsqlite3-sys` 0.27.0 | A crafted database can leak memory | Needs write access to the data folder |
 | `sqlx` 0.7.4 | Values above 4 GiB can be misread | Concerns network protocols; Mango uses SQLite |
+| `libsqlite3-sys` 0.27.0 | A crafted database can leak memory | Needs write access to the data folder |
+| `rsa` 0.9.10 | Timing attack on private keys | Belongs to MySQL support, which is not compiled |
 
-`libarchive` comes from Alpine when the image is built, so only a new image updates it.
+The first two need a newer `sqlx`, which the session store does not support yet in the version used here.
+
+`libarchive` comes from Alpine when the image is built. The workflow does not check it, and only a new image updates it.
 
 ## Order of work
 
 1. **Container and files:** M7, M8, L7.
-2. **Automation:** L6, with `cargo audit` and Dependabot in CI.
-3. **The rest:** L1, L2, L3, L5.
+2. **The rest:** L1, L2, L3, L5.
 
-Done: H1, H2, H3, H5, M3 and M6 (login and sessions), H4, M2, M4 and M5 (cross-site requests), M1 and L4 (memory). Numbers are not reused.
+Done: H1, H2, H3, H5, M3 and M6 (login and sessions), H4, M2, M4 and M5 (cross-site requests), M1 and L4 (memory), L6 (dependency checks). Numbers are not reused.
 
 Each fix needs a test that fails without it. Update this file in the same change.
 

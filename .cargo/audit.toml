@@ -1,0 +1,13 @@
+# Advisories that `cargo audit` accepts, each with the reason. Remove an entry
+# as soon as its package can be updated.
+[advisories]
+ignore = [
+    # sqlx 0.7 misreads values above 4 GiB in network protocols. Mango uses
+    # SQLite only. The session store still needs sqlx 0.7.
+    "RUSTSEC-2024-0363",
+    # SQLite can leak memory when it opens a crafted database file. Whoever can
+    # replace the database already controls Mango. Comes with sqlx 0.7.
+    "RUSTSEC-2026-0459",
+    # rsa is listed for sqlx's MySQL support, which is not compiled.
+    "RUSTSEC-2023-0071",
+]

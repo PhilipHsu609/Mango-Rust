@@ -1,0 +1,52 @@
+name: Dependency Audit
+
+# Fails when a dependency has a known vulnerability. GitHub then sends an email.
+on:
+  schedule:
+    - cron: '17 4 * * 1' # Mondays, 04:17 UTC
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '**/Cargo.lock'
+      - '**/package-lock.json'
+      - .cargo/audit.toml
+      - .github/workflows/dependency-audit.yml
+  pull_request:
+    branches: [main]
+    paths:
+      - '**/Cargo.lock'
+      - '**/package-lock.json'
+      - .cargo/audit.toml
+      - .github/workflows/dependency-audit.yml
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Check for known vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@e407f7bafb71fd004bc5c2da3032e5470cbb6ef0 # v2
+        with:
+          tool: cargo-audit@0.23.0
+
+      # Accepted advisories are listed with reasons in .cargo/audit.toml.
+      - name: Check Rust packages
+        run: cargo audit
+
+      - name: Check npm packages for building the CSS
+        if: '!cancelled()'
+        run: npm audit
+
+      - name: Check npm packages for the tests
+        if: '!cancelled()'
+        run: npm audit
+        working-directory: tests
