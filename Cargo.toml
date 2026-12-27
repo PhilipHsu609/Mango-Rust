@@ -62,3 +62,9 @@ percent-encoding = "2.3.2"
 
 [dev-dependencies]
 tempfile = "3.8"  # For test file isolation
+
+# Unoptimized, one password check takes seconds.
+[profile.dev.package.blowfish]
+opt-level = 3
+[profile.dev.package.bcrypt]
+opt-level = 3

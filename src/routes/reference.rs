@@ -102,7 +102,8 @@ All endpoints except `/api/login` require authentication. After logging in, the 
         crate::routes::api::reading::bulk_progress,
         crate::routes::admin::maintenance::thumbnail_progress,
         crate::routes::admin::maintenance::generate_thumbnails,
-        crate::routes::pages::account::change_password_api
+        crate::routes::pages::account::change_password_api,
+        crate::routes::pages::account::logout_other_devices
     ),
     components(schemas(
         crate::library::storage::StorageReport,

@@ -4,7 +4,7 @@ use axum::{
         rejection::{FormRejection, JsonRejection},
         State,
     },
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{Html, IntoResponse, Redirect},
     Form, Json,
 };
@@ -13,7 +13,7 @@ use serde_json::json;
 use tower_sessions::Session;
 
 use crate::{
-    auth::{SESSION_CALLBACK_KEY, SESSION_TOKEN_KEY},
+    auth::{log_in, take_return_path, ClientAddress},
     error::{Error, Result},
     routes::presentation::{render_error, url},
     AppState,
@@ -40,46 +40,38 @@ pub async fn get_login() -> Result<Html<String>> {
 pub async fn post_login(
     State(state): State<AppState>,
     session: Session,
+    client: ClientAddress,
+    headers: HeaderMap,
     form: std::result::Result<Form<LoginForm>, FormRejection>,
-) -> Result<impl IntoResponse> {
+) -> Result<axum::response::Response> {
     let Form(form) = match form {
         Ok(form) => form,
         Err(_) => return Ok(Redirect::to(&url("/login")).into_response()),
     };
 
-    match state
-        .storage
-        .verify_user(&form.username, &form.password)
-        .await?
-    {
-        Some(token) => {
-            session
-                .insert(SESSION_TOKEN_KEY, token)
-                .await
-                .map_err(|e| Error::Internal(format!("Failed to save session: {}", e)))?;
-
-            let callback = session
-                .remove::<String>(SESSION_CALLBACK_KEY)
-                .await
-                .map_err(|e| Error::Internal(format!("Failed to consume login callback: {}", e)))?;
-            let destination = callback
-                .filter(|path| path.starts_with('/') && !path.starts_with("//"))
-                .unwrap_or_else(|| "/".to_owned());
+    match log_in(&state, &session, &client, &form.username, &form.password).await {
+        Ok(true) => {
             tracing::info!("User {} logged in successfully", form.username);
-            Ok(Redirect::to(&url(&destination)).into_response())
+            Ok(match take_return_path(&state, &headers) {
+                Some((path, forget)) => (forget, Redirect::to(&url(&path))).into_response(),
+                None => Redirect::to(&url("/")).into_response(),
+            })
         }
-        None => {
-            tracing::warn!("Failed login attempt for username: {}", form.username);
-            Ok(Redirect::to(&url("/login")).into_response())
+        Ok(false) => Ok(Redirect::to(&url("/login")).into_response()),
+        // The page explains the wait.
+        Err(Error::TooManyAttempts(seconds)) => {
+            Ok(Redirect::to(&url(&format!("/login?wait={seconds}"))).into_response())
         }
+        Err(error) => Err(error),
     }
 }
 
 /// POST /api/login - Authenticate using Mango's JSON API contract.
-#[utoipa::path(post, path = "/api/login", tag = "users", summary = "Log in", request_body = LoginForm, responses((status = 200, description = "Login succeeded"), (status = 403, description = "Login failed")))]
+#[utoipa::path(post, path = "/api/login", tag = "users", summary = "Log in", request_body = LoginForm, responses((status = 200, description = "Login succeeded"), (status = 403, description = "Login failed"), (status = 429, description = "Too many wrong passwords; try again later")))]
 pub async fn api_login(
     State(state): State<AppState>,
     session: Session,
+    client: ClientAddress,
     request: std::result::Result<Json<LoginForm>, JsonRejection>,
 ) -> impl IntoResponse {
     let Json(form) = match request {
@@ -93,13 +85,9 @@ pub async fn api_login(
         }
     };
 
-    let token = match state
-        .storage
-        .verify_user(&form.username, &form.password)
-        .await
-    {
-        Ok(Some(token)) => token,
-        Ok(None) => {
+    match log_in(&state, &session, &client, &form.username, &form.password).await {
+        Ok(true) => {}
+        Ok(false) => {
             return (
                 StatusCode::FORBIDDEN,
                 Json(json!({"success": false, "error": "Nil assertion failed"})),
@@ -107,20 +95,16 @@ pub async fn api_login(
                 .into_response()
         }
         Err(error) => {
+            let status = match error {
+                Error::TooManyAttempts(_) => StatusCode::TOO_MANY_REQUESTS,
+                _ => StatusCode::FORBIDDEN,
+            };
             return (
-                StatusCode::FORBIDDEN,
+                status,
                 Json(json!({"success": false, "error": error.to_string()})),
             )
-                .into_response()
+                .into_response();
         }
-    };
-
-    if let Err(error) = session.insert(SESSION_TOKEN_KEY, token).await {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({"success": false, "error": error.to_string()})),
-        )
-            .into_response();
     }
 
     if let Err(error) = session.save().await {

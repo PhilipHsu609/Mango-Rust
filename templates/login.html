@@ -11,7 +11,7 @@
   <link rel="icon" href="{{ crate::base_url() }}static/favicon.ico">
   <link rel="apple-touch-icon" href="{{ crate::base_url() }}static/img/icons/apple-touch-icon.png">
   <link rel="manifest" href="{{ crate::base_url() }}static/manifest.json">
-  <script defer src="{{ crate::base_url() }}static/js/password.js?v=2"></script>
+  <script defer src="{{ crate::base_url() }}static/js/password.js?v=3"></script>
 </head>
 
 <body class="min-h-dvh bg-base-100 text-base-content">
@@ -32,7 +32,10 @@
   </main>
   <script>
     // A failed login redirects back here, so the page was reached from itself.
-    if (document.referrer.split(/[?#]/)[0] === location.origin + location.pathname) document.getElementById('login-failed').hidden = false;
+    const failed = document.getElementById('login-failed');
+    const wait = Number(new URLSearchParams(location.search).get('wait'));
+    if (wait > 0) failed.textContent = `Too many wrong passwords. Try again in ${wait > 90 ? `${Math.ceil(wait / 60)} minutes` : `${wait} seconds`}.`;
+    failed.hidden = !(wait > 0) && document.referrer.split(/[?#]/)[0] !== location.origin + location.pathname;
   </script>
 </body>
 

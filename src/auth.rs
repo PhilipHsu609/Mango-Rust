@@ -1,20 +1,133 @@
 use axum::{
     async_trait,
-    extract::{FromRequestParts, Request, State},
-    http::{request::Parts, StatusCode},
+    extract::{ConnectInfo, FromRequestParts, Request, State},
+    http::{header, request::Parts, Extensions, HeaderMap, HeaderName, StatusCode},
     middleware::Next,
     response::{IntoResponse, Redirect, Response},
 };
+use std::net::SocketAddr;
 use std::str::FromStr;
-use tower_sessions::{session::Id, Session, SessionStore};
+use tower_sessions::{
+    cookie::{Cookie, SameSite},
+    session::Id,
+    Session, SessionStore,
+};
 
-use crate::{routes::presentation::url, AppState};
+use crate::{error::Error, routes::presentation::url, AppState};
 
 /// Session key for storing user token.
 pub const SESSION_TOKEN_KEY: &str = "token";
 
-/// Session key for the protected browser path requested before login.
-pub const SESSION_CALLBACK_KEY: &str = "callback";
+/// Where a request came from, for the log. The proxy headers are only as
+/// trustworthy as whoever connects, so nothing else may depend on them.
+pub struct ClientAddress {
+    peer: Option<SocketAddr>,
+    forwarded_for: Option<String>,
+}
+
+impl ClientAddress {
+    fn new(headers: &HeaderMap, extensions: &Extensions) -> Self {
+        Self {
+            peer: extensions
+                .get::<ConnectInfo<SocketAddr>>()
+                .map(|ConnectInfo(address)| *address),
+            forwarded_for: headers
+                .get("x-forwarded-for")
+                .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned()),
+        }
+    }
+}
+
+#[async_trait]
+impl<S: Send + Sync> FromRequestParts<S> for ClientAddress {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        Ok(Self::new(&parts.headers, &parts.extensions))
+    }
+}
+
+/// Check a username and password and start a session for the user. Every way to
+/// log in goes through here. Returns false for wrong credentials.
+pub async fn log_in(
+    state: &AppState,
+    session: &Session,
+    client: &ClientAddress,
+    username: &str,
+    password: &str,
+) -> crate::error::Result<bool> {
+    let ClientAddress {
+        peer,
+        forwarded_for,
+    } = client;
+    let token = match state.storage.verify_user(username, password).await {
+        Ok(Some(token)) => token,
+        Ok(None) => {
+            tracing::warn!(?username, ?peer, ?forwarded_for, "Failed login attempt");
+            return Ok(false);
+        }
+        Err(error) => {
+            tracing::warn!(?username, ?peer, ?forwarded_for, %error, "Login refused");
+            return Err(error);
+        }
+    };
+    // A new ID, so that one planted in the browser before is worthless.
+    let started = match session.cycle_id().await {
+        Ok(()) => session.insert(SESSION_TOKEN_KEY, token).await,
+        Err(error) => Err(error),
+    };
+    started.map_err(|error| Error::Internal(format!("Failed to save session: {error}")))?;
+    Ok(true)
+}
+
+/// Keep this session logged in after its user got a new token.
+pub async fn keep_session(session: &Session, token: String) -> crate::error::Result<()> {
+    if is_logged_in(session).await {
+        session
+            .insert(SESSION_TOKEN_KEY, token)
+            .await
+            .map_err(|error| Error::Internal(format!("Failed to save session: {error}")))?;
+    }
+    Ok(())
+}
+
+pub async fn is_logged_in(session: &Session) -> bool {
+    matches!(session.get::<String>(SESSION_TOKEN_KEY).await, Ok(Some(_)))
+}
+
+/// The cookie that holds the page a visitor asked for before logging in. Kept
+/// in the browser, so that visitors without a login cannot fill the database.
+fn return_path_cookie(state: &AppState, path: String, seconds: i64) -> Cookie<'static> {
+    Cookie::build((format!("mango-return-{}", state.config.port), path))
+        .path(url("/login"))
+        .http_only(true)
+        .same_site(SameSite::Strict)
+        .max_age(time::Duration::seconds(seconds))
+        .build()
+}
+
+/// The page to show after login, and the header that forgets it.
+pub fn take_return_path(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Option<(String, [(HeaderName, String); 1])> {
+    let expired = return_path_cookie(state, String::new(), 0);
+    let path = headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(Cookie::split_parse_encoded)
+        .filter_map(|cookie| cookie.ok())
+        .find(|cookie| cookie.name() == expired.name())
+        .map(|cookie| cookie.value().to_owned())?;
+    // Browsers read `//` and `/\` as the start of another site's address.
+    let path = if path.starts_with('/') && !path.starts_with("//") && !path.contains('\\') {
+        path
+    } else {
+        "/".to_owned()
+    };
+    Some((path, [(header::SET_COOKIE, expired.to_string())]))
+}
 
 /// Authentication middleware that checks if user is logged in
 /// Matches original Mango's AuthHandler
@@ -57,12 +170,17 @@ pub async fn require_auth(
         .as_deref()
         .and_then(|value| value.strip_prefix("Basic "))
     {
-        if let Some((username, token)) = verify_basic_auth(&state, credentials).await {
-            if let Err(error) = session.insert(SESSION_TOKEN_KEY, token).await {
-                tracing::error!("Error saving Basic-auth session token: {}", error);
+        if let Some((username, password)) = basic_credentials(credentials) {
+            let client = ClientAddress::new(request.headers(), request.extensions());
+            match log_in(&state, &session, &client, &username, &password).await {
+                Ok(true) => {
+                    request.extensions_mut().insert(username);
+                    return next.run(request).await;
+                }
+                Ok(false) => {}
+                Err(error @ Error::TooManyAttempts(_)) => return error.into_response(),
+                Err(error) => tracing::error!("Error verifying user: {}", error),
             }
-            request.extensions_mut().insert(username);
-            return next.run(request).await;
         }
     }
 
@@ -132,12 +250,12 @@ pub async fn require_auth(
         return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
     }
 
-    if !callback_path.starts_with("//") {
-        if let Err(error) = session.insert(SESSION_CALLBACK_KEY, callback_path).await {
-            tracing::error!("Error saving login callback path: {}", error);
-        }
-    }
-    Redirect::to(&url("/login")).into_response()
+    let cookie = return_path_cookie(&state, callback_path, 3600);
+    (
+        [(header::SET_COOKIE, cookie.encoded().to_string())],
+        Redirect::to(&url("/login")),
+    )
+        .into_response()
 }
 
 async fn authenticated_configured_user(state: &AppState, username: &str) -> Option<String> {
@@ -164,32 +282,14 @@ fn is_public_path(path: &str) -> bool {
         || matches!(path, "/favicon.ico" | "/robots.txt" | "/manifest.json")
 }
 
-/// Verify HTTP Basic Auth credentials and return the username and session token.
-async fn verify_basic_auth(state: &AppState, base64_credentials: &str) -> Option<(String, String)> {
+/// Username and password from the value of a Basic authorization header.
+fn basic_credentials(encoded: &str) -> Option<(String, String)> {
     use base64::{engine::general_purpose, Engine as _};
 
-    tracing::debug!("Verifying basic auth credentials");
-
-    let decoded = general_purpose::STANDARD.decode(base64_credentials).ok()?;
+    let decoded = general_purpose::STANDARD.decode(encoded).ok()?;
     let credentials = String::from_utf8(decoded).ok()?;
     let (username, password) = credentials.split_once(':')?;
-
-    tracing::debug!("Attempting to verify user: {}", username);
-
-    match state.storage.verify_user(username, password).await {
-        Ok(Some(token)) => {
-            tracing::debug!("User verified successfully: {}", username);
-            Some((username.to_owned(), token))
-        }
-        Ok(None) => {
-            tracing::debug!("User verification failed - invalid credentials");
-            None
-        }
-        Err(error) => {
-            tracing::error!("Error verifying user: {}", error);
-            None
-        }
-    }
+    Some((username.to_owned(), password.to_owned()))
 }
 
 /// Username extractor that can be used as a handler parameter

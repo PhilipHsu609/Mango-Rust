@@ -37,14 +37,14 @@ describe('Auth API', () => {
       });
       expect(protectedResponse.status).toBe(303);
       expect(protectedResponse.headers.get('location')).toBe('/login');
-      const sessionCookie = protectedResponse.headers.get('set-cookie')?.split(';')[0];
-      expect(sessionCookie).toBeTruthy();
+      const returnCookie = protectedResponse.headers.get('set-cookie')?.split(';')[0];
+      expect(returnCookie).toContain('mango-return-');
 
       const loginResponse = await fetch(`${BASE_URL}/login`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
-          Cookie: sessionCookie ?? '',
+          Cookie: returnCookie ?? '',
         },
         body: new URLSearchParams({ username: 'testuser', password: 'testpass123' }),
         redirect: 'manual',
@@ -52,15 +52,16 @@ describe('Auth API', () => {
 
       expect(loginResponse.status).toBe(303);
       expect(loginResponse.headers.get('location')).toBe('/library');
-      const cookie = loginResponse.headers.get('set-cookie')!.split(';')[0];
-      await expectCatalog(await fetch(`${BASE_URL}/api/library`, { headers: { Cookie: cookie } }));
+      const cookies = loginResponse.headers.getSetCookie();
+      expect(cookies.find((cookie) => cookie.startsWith('mango-return-'))).toContain('Max-Age=0');
+      const renewedCookie = cookies.find((cookie) => cookie.startsWith('mango-sessid-'))!.split(';')[0];
+      await expectCatalog(await fetch(`${BASE_URL}/api/library`, { headers: { Cookie: renewedCookie } }));
 
-      const renewedCookie = loginResponse.headers.get('set-cookie')?.split(';')[0];
       const secondLoginResponse = await fetch(`${BASE_URL}/login`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
-          Cookie: renewedCookie ?? '',
+          Cookie: renewedCookie,
         },
         body: new URLSearchParams({ username: 'testuser', password: 'testpass123' }),
         redirect: 'manual',

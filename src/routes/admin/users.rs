@@ -7,9 +7,10 @@ use axum::{
 };
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use serde::{Deserialize, Serialize};
+use tower_sessions::Session;
 
 use crate::{
-    auth::AdminOnly,
+    auth::{keep_session, AdminOnly},
     error::Result,
     routes::presentation::{render_error, url},
     AppState,
@@ -96,6 +97,7 @@ fn user_edit_error_redirect(
 pub async fn user_edit_post_existing(
     State(state): State<AppState>,
     AdminOnly(current_username): AdminOnly,
+    session: Session,
     Path(username): Path<String>,
     form: std::result::Result<axum::extract::Form<UserEditForm>, FormRejection>,
 ) -> axum::response::Response {
@@ -114,6 +116,12 @@ pub async fn user_edit_post_existing(
             .storage
             .update_user(&username, &form.username, password.as_deref(), is_admin)
             .await
+    };
+    let result = match result {
+        // Changing one's own password must not end this session.
+        Ok(Some(token)) if username == current_username => keep_session(&session, token).await,
+        Ok(_) => Ok(()),
+        Err(error) => Err(error),
     };
     match result {
         Ok(()) => {
@@ -261,6 +269,7 @@ pub struct UpdateUserRequest {
 pub async fn update_user(
     State(state): State<AppState>,
     AdminOnly(current_username): AdminOnly,
+    session: Session,
     Path(username): Path<String>,
     Json(request): Json<UpdateUserRequest>,
 ) -> Result<StatusCode> {
@@ -279,8 +288,7 @@ pub async fn update_user(
         )));
     }
 
-    // Update user using existing update_user method
-    state
+    let token = state
         .storage
         .update_user(
             &username,
@@ -289,6 +297,9 @@ pub async fn update_user(
             request.is_admin,
         )
         .await?;
+    if let Some(token) = token.filter(|_| username == current_username) {
+        keep_session(&session, token).await?;
+    }
 
     tracing::info!(
         "User '{}' updated (admin: {}, password changed: {})",

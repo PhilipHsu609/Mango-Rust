@@ -67,11 +67,11 @@ describe('configured authentication modes', () => {
   it('keeps redirects and page links under the configured base URL', async () => {
     server = await startServer({ libraryPath: inject('libraryPath'), settings: { base_url: '/mango' } });
     const { url } = server;
-    let cookie = '';
+    const cookies = new Map<string, string>();
     // A reverse proxy strips the prefix, so requests reach the server without it.
     const request = async (path: string, init: RequestInit = {}) => {
-      const response = await fetch(url + path, { redirect: 'manual', ...init, headers: { Cookie: cookie } });
-      cookie = response.headers.get('set-cookie')?.split(';')[0] ?? cookie;
+      const response = await fetch(url + path, { redirect: 'manual', ...init, headers: { Cookie: [...cookies.values()].join('; ') } });
+      for (const header of response.headers.getSetCookie()) cookies.set(header.split('=')[0], header.split(';')[0]);
       return response;
     };
     const login = (username: string, password: string) =>
