@@ -16,7 +16,6 @@ pub struct MissingItem {
 /// Stored page dimension data (from database cache)
 #[derive(Debug, Clone)]
 pub struct StoredDimension {
-    pub page_num: usize,
     pub width: u32,
     pub height: u32,
 }
@@ -224,18 +223,13 @@ impl Storage {
 
     /// Check if user is admin by username
     /// Matches original Storage#username_is_admin
-    pub async fn username_is_admin(&self, username: &str) -> Result<bool> {
+    pub async fn is_admin(&self, username: &str) -> Result<bool> {
         let admin: Option<i32> = sqlx::query_scalar("SELECT admin FROM users WHERE username = ?")
             .bind(username)
             .fetch_optional(&self.pool)
             .await?;
 
         Ok(admin.map(|a| a == 1).unwrap_or(false))
-    }
-
-    /// Alias for username_is_admin
-    pub async fn is_admin(&self, username: &str) -> Result<bool> {
-        self.username_is_admin(username).await
     }
 
     /// Create a new user
@@ -633,8 +627,8 @@ impl Storage {
     /// Get cached dimensions for an entry
     /// Returns None if not cached (needs extraction)
     pub async fn get_dimensions(&self, entry_id: &str) -> Result<Option<Vec<StoredDimension>>> {
-        let rows: Vec<(i64, i64, i64)> = sqlx::query_as(
-            "SELECT page_num, width, height FROM dimensions WHERE entry_id = ? ORDER BY page_num",
+        let rows: Vec<(i64, i64)> = sqlx::query_as(
+            "SELECT width, height FROM dimensions WHERE entry_id = ? ORDER BY page_num",
         )
         .bind(entry_id)
         .fetch_all(&self.pool)
@@ -646,8 +640,7 @@ impl Storage {
 
         let dims = rows
             .into_iter()
-            .map(|(page_num, width, height)| StoredDimension {
-                page_num: page_num as usize,
+            .map(|(width, height)| StoredDimension {
                 width: width as u32,
                 height: height as u32,
             })

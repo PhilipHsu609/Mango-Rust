@@ -14,7 +14,7 @@ pub mod storage;
 mod test_support;
 
 pub use entry::Entry;
-pub use metadata::{MetadataStore, TitleInfo};
+pub use metadata::TitleInfo;
 pub use ordering::SortMethod;
 pub use snapshot::{Library, LibraryStats, SharedLibrary};
 pub use title::Title;

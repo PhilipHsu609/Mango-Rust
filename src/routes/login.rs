@@ -13,7 +13,7 @@ use serde_json::json;
 use tower_sessions::Session;
 
 use crate::{
-    auth::{SESSION_CALLBACK_KEY, SESSION_TOKEN_KEY, SESSION_USERNAME_KEY},
+    auth::{SESSION_CALLBACK_KEY, SESSION_TOKEN_KEY},
     error::{Error, Result},
     routes::presentation::render_error,
     AppState,
@@ -55,10 +55,6 @@ pub async fn post_login(
         Some(token) => {
             session
                 .insert(SESSION_TOKEN_KEY, token)
-                .await
-                .map_err(|e| Error::Internal(format!("Failed to save session: {}", e)))?;
-            session
-                .insert(SESSION_USERNAME_KEY, form.username.clone())
                 .await
                 .map_err(|e| Error::Internal(format!("Failed to save session: {}", e)))?;
 
@@ -134,7 +130,7 @@ pub async fn api_login(
         )
             .into_response();
     }
-    let is_admin = match state.storage.username_is_admin(&form.username).await {
+    let is_admin = match state.storage.is_admin(&form.username).await {
         Ok(is_admin) => is_admin,
         Err(error) => {
             return (

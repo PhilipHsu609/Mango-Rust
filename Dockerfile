@@ -54,8 +54,7 @@ WORKDIR /app
 # Copy binary from builder
 COPY --from=builder /build/mango-rust /usr/local/bin/mango-rust
 
-# Copy static assets and templates (needed at runtime)
-COPY --from=builder /build/templates /app/templates
+# Copy static assets (needed at runtime)
 COPY --from=builder /build/static /app/static
 
 # Create config and data directories
