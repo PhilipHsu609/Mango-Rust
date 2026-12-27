@@ -657,7 +657,8 @@ impl Storage {
     }
 
     /// Save dimensions for an entry (replaces existing)
-    /// Uses transaction to ensure atomicity
+    /// Stores nothing when the entry has been deleted: `dimensions` has no
+    /// foreign key that would refuse the rows.
     pub async fn save_dimensions(&self, entry_id: &str, dimensions: &[(u32, u32)]) -> Result<()> {
         let mut tx = self.pool.begin().await?;
 
@@ -666,6 +667,15 @@ impl Storage {
             .bind(entry_id)
             .execute(&mut *tx)
             .await?;
+
+        // The delete above took the write lock, so the entry cannot disappear
+        // between this check and the commit.
+        let entry_exists: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM ids WHERE id = ?)")
+                .bind(entry_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        let dimensions = if entry_exists { dimensions } else { &[] };
 
         // Insert new dimensions
         for (page_num, (width, height)) in dimensions.iter().enumerate() {
@@ -839,6 +849,18 @@ mod tests {
         assert_eq!(storage.delete_all_missing_entries().await.unwrap(), 1);
         assert_eq!(cached_row_counts(&storage, "missing-two").await, (0, 0, 0));
         assert_eq!(cached_row_counts(&storage, "available").await, (1, 1, 2));
+    }
+
+    #[tokio::test]
+    async fn dimensions_of_a_deleted_entry_are_not_stored() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::new(&dir.path().join("test.db")).await.unwrap();
+        insert_entry_with_cached_rows(&storage, "entry", true).await;
+        storage.delete_missing_entry("entry").await.unwrap();
+
+        storage.save_dimensions("entry", &[(1, 2)]).await.unwrap();
+
+        assert_eq!(cached_row_counts(&storage, "entry").await, (0, 0, 0));
     }
 
     #[tokio::test]
