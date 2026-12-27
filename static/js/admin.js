@@ -3,14 +3,14 @@ const scanLibrary = async onProgress => {
 	let scanning = true;
 	const timer = setInterval(async () => {
 		try {
-			const progress = await send('GET', '/api/admin/scan_progress');
+			const progress = await send('GET', `${BASE}api/admin/scan_progress`);
 			if (scanning && progress.scanning && progress.total > 0) onProgress(progress.completed, progress.total);
 		} catch {
 			// Progress is cosmetic; the scan request reports real failures.
 		}
 	}, 500);
 	try {
-		return await send('POST', '/api/admin/scan');
+		return await send('POST', `${BASE}api/admin/scan`);
 	} finally {
 		scanning = false;
 		clearInterval(timer);
@@ -86,7 +86,7 @@ const scanLibrary = async onProgress => {
 		/** The server reports 0 both before the first and after the last thumbnail. */
 		const follow = async () => {
 			try {
-				const { progress } = await send('GET', '/api/admin/thumbnail_progress');
+				const { progress } = await send('GET', `${BASE}api/admin/thumbnail_progress`);
 				if (progress > 0) {
 					running = true;
 					status(thumbnails).textContent = `${(progress * 100).toFixed(1)}%`;
@@ -104,7 +104,7 @@ const scanLibrary = async onProgress => {
 			fail('');
 			status(thumbnails).textContent = 'Starting…';
 			try {
-				await send('POST', '/api/admin/generate_thumbnails');
+				await send('POST', `${BASE}api/admin/generate_thumbnails`);
 				running = true;
 				setTimeout(follow, 1000);
 			} catch (error) {

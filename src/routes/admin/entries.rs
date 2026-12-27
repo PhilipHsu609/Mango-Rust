@@ -70,7 +70,7 @@ pub async fn delete_entry(
         Ok(Ok(outcome)) => Json(serde_json::json!({
             "success": true,
             "removes_title": outcome.removes_title,
-            "redirect": outcome.redirect,
+            "redirect": crate::routes::presentation::url(&outcome.redirect),
             "warnings": outcome.warnings,
         }))
         .into_response(),

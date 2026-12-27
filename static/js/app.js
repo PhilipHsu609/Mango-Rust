@@ -1,3 +1,6 @@
+/** The path the app is served under, ending with a slash. */
+const BASE = document.documentElement.dataset.base;
+
 /** Send a request to the JSON API; failures throw an Error with a readable message. */
 const send = async (method, url, body) => {
 	const response = await fetch(url, { method, body });
@@ -47,7 +50,7 @@ const send = async (method, url, body) => {
 			location.replace(link.href);
 		}
 		// Back to wherever this page was opened from, if that was in the app.
-		if ('back' in link.dataset && document.referrer.startsWith(location.origin) && !document.referrer.includes('/login')) {
+		if ('back' in link.dataset && document.referrer.startsWith(location.origin + BASE) && !document.referrer.includes('/login')) {
 			event.preventDefault();
 			history.back();
 		}
@@ -84,7 +87,7 @@ const send = async (method, url, body) => {
 			return;
 		}
 		try {
-			await openWith(titleSheet, `/book/${encodeURIComponent(id)}/sheet`);
+			await openWith(titleSheet, `${BASE}book/${encodeURIComponent(id)}/sheet`);
 		} catch {
 			history.replaceState(null, '', location.pathname + location.search);
 		}
@@ -103,7 +106,7 @@ const send = async (method, url, body) => {
 			else history.replaceState(null, '', location.pathname + location.search);
 		});
 		titleSheet.addEventListener('sheet-expand', () => {
-			location.href = `/book/${encodeURIComponent(titleInAddress())}`;
+			location.href = `${BASE}book/${encodeURIComponent(titleInAddress())}`;
 		});
 		addEventListener('popstate', showTitle);
 		showTitle();
@@ -217,15 +220,15 @@ const send = async (method, url, body) => {
 				if (name.value.trim() !== name.defaultValue) {
 					// The server needs a name; the file name counts as "not set".
 					const value = encodeURIComponent(name.value.trim() || fileName);
-					await send('PUT', `/api/admin/display_name/${titleId}/${value}?${query({})}`);
+					await send('PUT', `${BASE}api/admin/display_name/${titleId}/${value}?${query({})}`);
 				}
 				if (sort.value.trim() !== sort.defaultValue) {
-					await send('PUT', `/api/admin/sort_title/${titleId}?${query(sort.value.trim() && { name: sort.value.trim() })}`);
+					await send('PUT', `${BASE}api/admin/sort_title/${titleId}?${query(sort.value.trim() && { name: sort.value.trim() })}`);
 				}
 				if (cover.files.length) {
 					const body = new FormData();
 					body.append('file', cover.files[0]);
-					await send('POST', `/api/admin/upload/cover?${query({ tid: titleId })}`, body);
+					await send('POST', `${BASE}api/admin/upload/cover?${query({ tid: titleId })}`, body);
 				}
 				location.reload();
 			});
@@ -268,7 +271,7 @@ const send = async (method, url, body) => {
 			timer = setTimeout(async () => {
 				request = new AbortController();
 				try {
-					const response = await fetch(`/library/entries?${new URLSearchParams({ q: query })}`, { signal: request.signal });
+					const response = await fetch(`${BASE}library/entries?${new URLSearchParams({ q: query })}`, { signal: request.signal });
 					if (!response.ok) throw new Error(response.statusText);
 					results.innerHTML = await response.text();
 					const entries = Number(results.querySelector('[data-total]')?.dataset.total ?? 0);
@@ -319,7 +322,7 @@ const send = async (method, url, body) => {
 				if (!ids.length) return;
 				const title = document.querySelector('[data-title-page]').dataset.titlePage;
 				try {
-					const response = await fetch(`/api/bulk_progress/${action}/${title}`, {
+					const response = await fetch(`${BASE}api/bulk_progress/${action}/${title}`, {
 						method: 'PUT',
 						headers: { 'Content-Type': 'application/json' },
 						body: JSON.stringify({ ids }),

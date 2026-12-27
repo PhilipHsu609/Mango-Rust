@@ -1,4 +1,24 @@
-use crate::error::Error;
+use std::sync::OnceLock;
+
+use crate::{error::Error, routes::api::media::join_base_url};
+
+static BASE_URL: OnceLock<String> = OnceLock::new();
+
+/// Set the configured base URL, which ends with `/`, before serving requests.
+pub fn set_base_url(base_url: &str) {
+    BASE_URL.get_or_init(|| base_url.to_string());
+}
+
+/// The path browsers reach the app under. A reverse proxy strips it, so routes
+/// and request paths never contain it, but every generated URL must.
+pub fn base_url() -> &'static str {
+    BASE_URL.get().map_or("/", String::as_str)
+}
+
+/// The URL browsers use for a path within the app.
+pub fn url(path: &str) -> String {
+    join_base_url(base_url(), path)
+}
 
 /// A page linked from the navigation menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

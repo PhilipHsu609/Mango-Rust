@@ -8,7 +8,12 @@ use axum::{
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use serde::{Deserialize, Serialize};
 
-use crate::{auth::AdminOnly, error::Result, routes::presentation::render_error, AppState};
+use crate::{
+    auth::AdminOnly,
+    error::Result,
+    routes::presentation::{render_error, url},
+    AppState,
+};
 /// Query params for user edit page
 #[derive(Deserialize)]
 pub struct UserEditQuery {
@@ -67,7 +72,7 @@ pub async fn user_edit_post(
     match result {
         Ok(()) => {
             tracing::info!("Created user '{}' (admin: {})", form.username, is_admin);
-            Redirect::to("/admin/user").into_response()
+            Redirect::to(&url("/admin/user")).into_response()
         }
         Err(error) => user_edit_error_redirect(None, false, error.to_string()),
     }
@@ -85,7 +90,7 @@ fn user_edit_error_redirect(
         query.push(format!("admin={admin}"));
     }
     query.push(format!("error={}", encode(&error)));
-    Redirect::to(&format!("/admin/user/edit?{}", query.join("&"))).into_response()
+    Redirect::to(&url(&format!("/admin/user/edit?{}", query.join("&")))).into_response()
 }
 
 pub async fn user_edit_post_existing(
@@ -118,7 +123,7 @@ pub async fn user_edit_post_existing(
                 is_admin,
                 password.is_some()
             );
-            Redirect::to("/admin/user").into_response()
+            Redirect::to(&url("/admin/user")).into_response()
         }
         Err(error) => user_edit_error_redirect(Some(&username), is_admin, error.to_string()),
     }

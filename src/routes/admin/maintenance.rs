@@ -9,7 +9,11 @@ use serde::Serialize;
 use std::time::Instant;
 
 use crate::{
-    auth::AdminOnly, error::Result, library::media, routes::presentation::render_error, AppState,
+    auth::AdminOnly,
+    error::Result,
+    library::media,
+    routes::presentation::{render_error, url},
+    AppState,
 };
 
 /// Response for library scan endpoint
@@ -209,7 +213,7 @@ pub async fn missing_items_page(
     let entries = state.storage.get_missing_entries().await?;
     let row = |kind, api: &str, item: crate::storage::MissingItem| MissingItemRow {
         kind,
-        url: format!("/api/admin/{api}/missing/{}", item.id),
+        url: url(&format!("/api/admin/{api}/missing/{}", item.id)),
         path: item.path,
     };
     let titles = titles.into_iter().map(|item| row("Title", "titles", item));

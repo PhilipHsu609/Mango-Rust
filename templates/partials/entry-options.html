@@ -13,15 +13,15 @@
 <p data-message role="alert" class="alert alert-error my-2" hidden></p>
 <ul role="list" data-section="menu" class="menu w-full p-0 text-base">
   {% if entry.error.is_none() %}
-  {% if entry.started() %}<li><a href="/reader/{{ entry.title_id }}/{{ entry.id }}/1" class="py-3">Read from the beginning</a></li>{% endif %}
-  {% if !entry.finished() %}<li><button type="button" data-progress="/api/progress/{{ entry.title_id }}/{{ entry.pages }}?eid={{ entry.id }}" class="py-3">Mark as read</button></li>{% endif %}
-  {% if entry.progress > 0 %}<li><button type="button" data-progress="/api/progress/{{ entry.title_id }}/0?eid={{ entry.id }}" class="py-3">Mark as unread</button></li>{% endif %}
+  {% if entry.started() %}<li><a href="{{ crate::base_url() }}reader/{{ entry.title_id }}/{{ entry.id }}/1" class="py-3">Read from the beginning</a></li>{% endif %}
+  {% if !entry.finished() %}<li><button type="button" data-progress="{{ crate::base_url() }}api/progress/{{ entry.title_id }}/{{ entry.pages }}?eid={{ entry.id }}" class="py-3">Mark as read</button></li>{% endif %}
+  {% if entry.progress > 0 %}<li><button type="button" data-progress="{{ crate::base_url() }}api/progress/{{ entry.title_id }}/0?eid={{ entry.id }}" class="py-3">Mark as unread</button></li>{% endif %}
   {% endif %}
-  <li><a href="/book/{{ entry.title_id }}" data-title-link="{{ entry.title_id }}" class="py-3">All in {{ entry.title_name }}</a></li>
-  <li><a href="/api/download/{{ entry.title_id }}/{{ entry.id }}" download class="py-3">Download</a></li>
+  <li><a href="{{ crate::base_url() }}book/{{ entry.title_id }}" data-title-link="{{ entry.title_id }}" class="py-3">All in {{ entry.title_name }}</a></li>
+  <li><a href="{{ crate::base_url() }}api/download/{{ entry.title_id }}/{{ entry.id }}" download class="py-3">Download</a></li>
   {% if is_admin %}
   <li><button type="button" data-show="edit" class="py-3">Edit name or cover</button></li>
-  <li><button type="button" data-delete="/api/admin/entry-delete/{{ entry.title_id }}/{{ entry.id }}" class="py-3 text-error">Delete file…</button></li>
+  <li><button type="button" data-delete="{{ crate::base_url() }}api/admin/entry-delete/{{ entry.title_id }}/{{ entry.id }}" class="py-3 text-error">Delete file…</button></li>
   {% endif %}
 </ul>
 {% if is_admin %}

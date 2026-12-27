@@ -21,7 +21,7 @@ document.getElementById('change-password')?.addEventListener('submit', async eve
 	const { current_password, new_password } = Object.fromEntries(new FormData(form));
 	button.disabled = true;
 	try {
-		const response = await fetch('/api/user/change-password', {
+		const response = await fetch(`${BASE}api/user/change-password`, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ current_password, new_password }),
