@@ -23,7 +23,7 @@ use crate::{
     config::Config,
     error::Result,
     library::{media::spawn_periodic_preparation, scan::spawn_periodic_scanner, Library},
-    routes::presentation::NavigationState,
+    routes::presentation::{set_base_url, NavigationState},
     routes::{
         admin::{cache, dashboard, entries, maintenance, storage, users},
         api::{catalog, media, metadata, reading, tags},
@@ -165,10 +165,7 @@ async fn browser_error_pages(
         _ => false,
     };
     let nav = NavigationState {
-        home_active: false,
-        library_active: false,
-        tags_active: false,
-        admin_active: false,
+        active: None,
         is_admin,
     };
     let html = ErrorPageTemplate { nav, message }
@@ -190,6 +187,7 @@ pub async fn run(config: Config) -> Result<()> {
     tracing::info!("Starting Mango-Rust server");
     tracing::info!("Host: {}:{}", config.host, config.port);
     tracing::info!("Base URL: {}", config.base_url);
+    set_base_url(&config.base_url);
     tracing::info!("Library path: {}", config.library_path.display());
 
     // Initialize storage (connects to database, runs migrations)

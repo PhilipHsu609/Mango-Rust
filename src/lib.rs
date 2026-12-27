@@ -8,6 +8,7 @@ pub mod storage;
 // Re-exports
 pub use config::Config;
 pub use library::Library;
+pub(crate) use routes::presentation::base_url;
 pub use server::AppState;
 pub use storage::Storage;
 

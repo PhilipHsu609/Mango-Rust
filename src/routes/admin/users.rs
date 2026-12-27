@@ -8,7 +8,12 @@ use axum::{
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use serde::{Deserialize, Serialize};
 
-use crate::{auth::AdminOnly, error::Result, routes::presentation::render_error, AppState};
+use crate::{
+    auth::AdminOnly,
+    error::Result,
+    routes::presentation::{render_error, url},
+    AppState,
+};
 /// Query params for user edit page
 #[derive(Deserialize)]
 pub struct UserEditQuery {
@@ -67,7 +72,7 @@ pub async fn user_edit_post(
     match result {
         Ok(()) => {
             tracing::info!("Created user '{}' (admin: {})", form.username, is_admin);
-            Redirect::to("/admin/user").into_response()
+            Redirect::to(&url("/admin/user")).into_response()
         }
         Err(error) => user_edit_error_redirect(None, false, error.to_string()),
     }
@@ -85,7 +90,7 @@ fn user_edit_error_redirect(
         query.push(format!("admin={admin}"));
     }
     query.push(format!("error={}", encode(&error)));
-    Redirect::to(&format!("/admin/user/edit?{}", query.join("&"))).into_response()
+    Redirect::to(&url(&format!("/admin/user/edit?{}", query.join("&")))).into_response()
 }
 
 pub async fn user_edit_post_existing(
@@ -118,7 +123,7 @@ pub async fn user_edit_post_existing(
                 is_admin,
                 password.is_some()
             );
-            Redirect::to("/admin/user").into_response()
+            Redirect::to(&url("/admin/user")).into_response()
         }
         Err(error) => user_edit_error_redirect(Some(&username), is_admin, error.to_string()),
     }
@@ -190,7 +195,7 @@ pub struct UserResponse {
     pub is_admin: bool,
 }
 
-/// GET /api/admin/user - Get all users
+/// GET /api/admin/users - Get all users
 /// Returns list of all users with their admin status
 #[utoipa::path(get, path = "/api/admin/users", tag = "users", summary = "Get users", responses((status = 200, description = "Users returned")))]
 pub async fn get_users(
@@ -213,7 +218,7 @@ pub struct CreateUserRequest {
     pub is_admin: bool,
 }
 
-/// POST /api/admin/user - Create a new user
+/// POST /api/admin/users - Create a new user
 /// Creates a new user with the given credentials and admin status
 #[utoipa::path(post, path = "/api/admin/users", tag = "users", summary = "Create user", request_body = CreateUserRequest, responses((status = 201, description = "User created")))]
 pub async fn create_user(
@@ -250,7 +255,7 @@ pub struct UpdateUserRequest {
     pub password: Option<String>,
 }
 
-/// PATCH /api/admin/user/:username - Update user's admin status
+/// PATCH /api/admin/users/:username - Update user's admin status
 /// Changes whether a user is an administrator
 #[utoipa::path(patch, path = "/api/admin/users/{username}", tag = "users", summary = "Update user", params(("username" = String, Path, description = "Username")), request_body = UpdateUserRequest, responses((status = 204, description = "User updated")))]
 pub async fn update_user(
@@ -295,7 +300,7 @@ pub async fn update_user(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// DELETE /api/admin/user/:username - Delete a user
+/// DELETE /api/admin/users/:username - Delete a user
 /// Removes a user from the system (cannot be undone)
 #[utoipa::path(delete, path = "/api/admin/users/{username}", tag = "users", summary = "Delete user", params(("username" = String, Path, description = "Username")), responses((status = 204, description = "User deleted")))]
 pub async fn delete_user(

@@ -8,7 +8,7 @@ use axum::{
 use std::str::FromStr;
 use tower_sessions::{session::Id, Session, SessionStore};
 
-use crate::AppState;
+use crate::{routes::presentation::url, AppState};
 
 /// Session key for storing username.
 pub const SESSION_USERNAME_KEY: &str = "username";
@@ -140,7 +140,7 @@ pub async fn require_auth(
             tracing::error!("Error saving login callback path: {}", error);
         }
     }
-    Redirect::to("/login").into_response()
+    Redirect::to(&url("/login")).into_response()
 }
 
 async fn authenticated_configured_user(state: &AppState, username: &str) -> Option<String> {

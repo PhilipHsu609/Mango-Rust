@@ -6,7 +6,7 @@
 {% block content %}
 <div class="mx-auto max-w-2xl px-3 pt-safe md:px-6">
   <div class="flex items-center gap-1 py-3">
-    <a href="/admin" data-back aria-label="Back" class="btn btn-ghost -ml-2 size-11 p-0">{% call icon::back() %}</a>
+    <a href="{{ crate::base_url() }}admin" data-back aria-label="Back" class="btn btn-ghost -ml-2 size-11 p-0">{% call icon::back() %}</a>
     <h1 class="min-w-0 flex-1 text-xl leading-tight font-bold wrap-anywhere">Missing items</h1>
   </div>
   <p id="page-message" role="alert" hidden class="alert alert-error alert-soft mb-3"></p>
@@ -15,7 +15,7 @@
   <p class="py-16 text-center text-dim">Nothing is missing.</p>
   {% else %}
   <p class="mb-3">These were in the library, but their files are gone. To keep them, put the files back and scan again. Otherwise remove them from the database; no files are touched.</p>
-  <button type="button" data-request="DELETE /api/admin/titles/missing|DELETE /api/admin/entries/missing" data-confirm="Remove all missing items?" data-confirm-text="Their tags, thumbnails and other saved data are deleted from the database. Library files are not touched." data-confirm-label="Remove all" class="btn btn-lg mb-4 w-full text-error">Remove all {{ items.len() }}</button>
+  <button type="button" data-request="DELETE {{ crate::base_url() }}api/admin/titles/missing|DELETE {{ crate::base_url() }}api/admin/entries/missing" data-confirm="Remove all missing items?" data-confirm-text="Their tags, thumbnails and other saved data are deleted from the database. Library files are not touched." data-confirm-label="Remove all" class="btn btn-lg mb-4 w-full text-error">Remove all {{ items.len() }}</button>
   <ul role="list" class="settings">
     {% for item in items %}
     <li class="flex items-center">
@@ -34,5 +34,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script defer src="/static/js/admin.js?v=3"></script>
+<script defer src="{{ crate::base_url() }}static/js/admin.js?v=4"></script>
 {% endblock %}

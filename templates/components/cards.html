@@ -12,7 +12,7 @@
 {# `with_title`: name the title under the entry, for lists that mix titles. `with_options`: show the options button. #}
 {% macro entry_card(entry, with_title, with_options, eager) %}
 <li class="card-item" data-entry="{{ entry.id }}">
-  <a href="/reader/{{ entry.title_id }}/{{ entry.id }}" class="block">
+  <a href="{{ crate::base_url() }}reader/{{ entry.title_id }}/{{ entry.id }}" class="block">
     {% call entry_cover(entry, eager) %}
     <span class="card-name">{{ entry.name }}</span>
     {% if entry.started() %}<span class="sr-only">{{ entry.status() }}</span>{% else if entry.finished() %}<span class="sr-only">Read</span>{% endif %}
@@ -20,7 +20,7 @@
   <div class="flex min-h-6 items-center justify-between">
     <span class="truncate text-xs text-dim">{% if with_title %}{{ entry.title_name }}{% else %}{{ entry.detail() }}{% endif %}</span>
     {% if with_options %}
-    <button type="button" data-options="/book/{{ entry.title_id }}/{{ entry.id }}/options" aria-label="Options for {{ entry.name }}" class="btn btn-ghost -mr-2 size-11 p-0">{% call icon::dots() %}</button>
+    <button type="button" data-options="{{ crate::base_url() }}book/{{ entry.title_id }}/{{ entry.id }}/options" aria-label="Options for {{ entry.name }}" class="btn btn-ghost -mr-2 size-11 p-0">{% call icon::dots() %}</button>
     {% endif %}
   </div>
 </li>

@@ -10,7 +10,7 @@
   {% else %}
   <ul role="list" class="flex flex-wrap gap-2">
     {% for tag in tags %}
-    <li><a href="/tags/{{ tag.encoded_tag }}" class="btn h-auto min-h-11 py-2 font-normal wrap-anywhere">{{ tag.tag }} <span class="text-dim">{{ tag.count }}<span class="sr-only">{% if tag.count == 1 %} title{% else %} titles{% endif %}</span></span></a></li>
+    <li><a href="{{ crate::base_url() }}tags/{{ tag.encoded_tag }}" class="btn h-auto min-h-11 py-2 font-normal wrap-anywhere">{{ tag.tag }} <span class="text-dim">{{ tag.count }}<span class="sr-only">{% if tag.count == 1 %} title{% else %} titles{% endif %}</span></span></a></li>
     {% endfor %}
   </ul>
   {% endif %}

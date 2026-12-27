@@ -17,7 +17,7 @@
 {% if empty_library %}
 <div class="mx-auto max-w-md px-4 py-16">
   <h2 class="mb-3 text-xl font-bold">Your library is empty</h2>
-  <p class="mb-4">Add files to the library folder and they will appear here after the next scan{% if scan_interval > 0 %}, which runs every {{ scan_interval }} minutes{% endif %}.{% if nav.is_admin %} You can also scan now from <a href="/admin" class="link">Admin</a>.{% endif %}</p>
+  <p class="mb-4">Add files to the library folder and they will appear here after the next scan{% if scan_interval > 0 %}, which runs every {{ scan_interval }} minutes{% endif %}.{% if nav.is_admin %} You can also scan now from <a href="{{ crate::base_url() }}admin" class="link">Admin</a>.{% endif %}</p>
   <dl class="text-sm wrap-anywhere">
     <dt class="text-dim">Library folder</dt><dd class="mb-3"><code>{{ library_path }}</code></dd>
     <dt class="text-dim">Set it in</dt><dd><code>{{ config_path }}</code></dd>
@@ -30,7 +30,7 @@
   <ul role="list" class="row-scroller">
     {% for entry in continue_reading %}
     <li class="relative flex w-[82vw] max-w-sm shrink-0 snap-start overflow-hidden rounded-box bg-base-200">
-      <a href="/reader/{{ entry.title_id }}/{{ entry.id }}" class="flex min-w-0 flex-1 gap-3">
+      <a href="{{ crate::base_url() }}reader/{{ entry.title_id }}/{{ entry.id }}" class="flex min-w-0 flex-1 gap-3">
         <img src="{{ entry.cover_url }}" alt="" width="96" height="144"{% if loop.index > 3 %} loading="lazy"{% endif %} class="h-36 w-24 shrink-0 bg-base-300 object-cover">
         <span class="flex min-w-0 flex-1 flex-col py-3 pr-12">
           <span class="line-clamp-2 leading-snug font-semibold">{{ entry.name }}</span>
@@ -39,7 +39,7 @@
           <progress class="progress progress-primary" value="{{ entry.progress }}" max="{{ entry.pages }}" aria-label="Progress"></progress>
         </span>
       </a>
-      <button type="button" data-options="/book/{{ entry.title_id }}/{{ entry.id }}/options" aria-label="Options for {{ entry.name }}" class="btn btn-ghost absolute top-1 right-1 size-11 p-0">{% call icon::dots() %}</button>
+      <button type="button" data-options="{{ crate::base_url() }}book/{{ entry.title_id }}/{{ entry.id }}/options" aria-label="Options for {{ entry.name }}" class="btn btn-ghost absolute top-1 right-1 size-11 p-0">{% call icon::dots() %}</button>
     </li>
     {% endfor %}
   </ul>

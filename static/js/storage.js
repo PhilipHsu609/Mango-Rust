@@ -84,7 +84,7 @@
 
 	const row = ({ title, depth }, query) => {
 		const link = element('a', 'link link-hover wrap-anywhere', title.name);
-		link.href = `/book/${encodeURIComponent(title.id)}`;
+		link.href = `${BASE}book/${encodeURIComponent(title.id)}`;
 		const entries = plural(title.entry_count, 'entry', 'entries');
 		const details = element('div', 'text-sm wrap-anywhere text-dim',
 			title.path && title.path !== title.name ? `${title.path} · ${entries}` : entries);
@@ -148,7 +148,7 @@
 		$('storage-stale').hidden = !report.stale;
 	};
 	const load = async () => {
-		report = await send('GET', '/api/admin/storage');
+		report = await send('GET', `${BASE}api/admin/storage`);
 		$('storage-error').hidden = true;
 		showStale();
 		showSummary();

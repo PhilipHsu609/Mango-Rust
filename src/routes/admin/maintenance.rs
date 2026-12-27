@@ -9,7 +9,11 @@ use serde::Serialize;
 use std::time::Instant;
 
 use crate::{
-    auth::AdminOnly, error::Result, library::media, routes::presentation::render_error, AppState,
+    auth::AdminOnly,
+    error::Result,
+    library::media,
+    routes::presentation::{render_error, url},
+    AppState,
 };
 
 /// Response for library scan endpoint
@@ -209,7 +213,7 @@ pub async fn missing_items_page(
     let entries = state.storage.get_missing_entries().await?;
     let row = |kind, api: &str, item: crate::storage::MissingItem| MissingItemRow {
         kind,
-        url: format!("/api/admin/{api}/missing/{}", item.id),
+        url: url(&format!("/api/admin/{api}/missing/{}", item.id)),
         path: item.path,
     };
     let titles = titles.into_iter().map(|item| row("Title", "titles", item));
@@ -229,8 +233,10 @@ pub async fn missing_items_page(
 pub async fn thumbnail_progress(
     AdminOnly(_username): AdminOnly,
 ) -> Result<Json<serde_json::Value>> {
+    let progress = media::prepare_progress();
     Ok(Json(serde_json::json!({
-        "progress": media::prepare_progress()
+        "running": progress.is_some(),
+        "progress": progress.unwrap_or(0.0)
     })))
 }
 
@@ -251,11 +257,7 @@ pub async fn generate_thumbnails(
     State(state): State<AppState>,
     AdminOnly(_username): AdminOnly,
 ) -> axum::response::Response {
-    tokio::spawn(async move {
-        if let Err(error) = media::prepare_entries(&state.library, &state.storage).await {
-            tracing::error!("Preparing covers and page sizes failed: {}", error);
-        }
-    });
+    media::start_preparation(state.library, state.storage);
 
     StatusCode::OK.into_response()
 }

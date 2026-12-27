@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, inject, it } from 'vitest';
+import type { Catalog } from '../helpers/catalog';
 import { startServer, type TestServer } from '../helpers/server';
 import { REGULAR_USER, TEST_USER } from '../helpers/test-users';
 
@@ -61,5 +62,44 @@ describe('configured authentication modes', () => {
     });
     expect(response.status).toBe(200);
     expect(response.headers.get('set-cookie')).toMatch(/(?:^|;\s*)Path=\/mango\/(?:;|$)/);
+  });
+
+  it('keeps redirects and page links under the configured base URL', async () => {
+    server = await startServer({ libraryPath: inject('libraryPath'), settings: { base_url: '/mango' } });
+    const { url } = server;
+    let cookie = '';
+    // A reverse proxy strips the prefix, so requests reach the server without it.
+    const request = async (path: string, init: RequestInit = {}) => {
+      const response = await fetch(url + path, { redirect: 'manual', ...init, headers: { Cookie: cookie } });
+      cookie = response.headers.get('set-cookie')?.split(';')[0] ?? cookie;
+      return response;
+    };
+    const login = (username: string, password: string) =>
+      request('/login', { method: 'POST', body: new URLSearchParams({ username, password }) });
+
+    expect((await request('/library')).headers.get('location')).toBe('/mango/login');
+    expect((await login('nobody', 'wrong')).headers.get('location')).toBe('/mango/login');
+    const accepted = await login(TEST_USER.username, TEST_USER.password);
+    expect(accepted.headers.get('location')).toBe('/mango/library');
+
+    let titles: Catalog['titles'] = [];
+    await expect.poll(async () => {
+      ({ titles } = await (await request('/api/library')).json() as Catalog);
+      return titles.length;
+    }, { timeout: 10000 }).toBeGreaterThan(0);
+    const book = `/book/${titles[0].id}`;
+    const entry = `${titles[0].id}/${titles[0].entries[0].id}`;
+    expect((await request(`/reader/${entry}`)).headers.get('location')).toBe(`/mango/reader/${entry}/1`);
+
+    for (const page of [
+      '/login', '/', '/library', '/library/entries?q=vol', '/tags', '/change-password', '/missing-page',
+      book, `${book}/sheet`, `${book}/options`, `/book/${entry}/options`, `/reader/${entry}/1`,
+      '/admin', '/admin/storage', '/admin/missing', '/admin/user', '/admin/user/edit', '/debug/cache',
+    ]) {
+      const html = await (await request(page)).text();
+      const urls = [...html.matchAll(/="(?:(?:GET|POST|PUT|DELETE) )?(\/[^"]*)"/g)].map(match => match[1]);
+      expect(urls, page).not.toHaveLength(0);
+      expect(urls.filter(link => !link.startsWith('/mango/')), page).toEqual([]);
+    }
   });
 });

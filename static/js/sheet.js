@@ -11,6 +11,12 @@ const openSheet = dialog => {
 	dialog.querySelector('.sheet-body').scrollTop = 0;
 };
 
+/**
+ * Whether Back leads to an earlier page of the app. A page opened in a new tab
+ * has a referrer but nothing before it, even after returning to it.
+ */
+const canGoBack = () => window.navigation ? navigation.canGoBack : history.length > 1;
+
 document.querySelectorAll('dialog[data-sheet]').forEach(dialog => {
 	const box = dialog.querySelector('.sheet');
 	const body = dialog.querySelector('.sheet-body');

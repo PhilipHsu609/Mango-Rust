@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="catppuccin-dark">
+<html lang="en" data-base="{{ crate::base_url() }}" data-theme="catppuccin-dark">
 
 <head>
   <meta charset="utf-8">
@@ -7,13 +7,13 @@
   <meta name="description" content="Mango - Manga Server and Web Reader">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   {% include "partials/theme.html" %}
-  <link rel="stylesheet" href="/static/dist/css/app.css?v=4">
+  <link rel="stylesheet" href="{{ crate::base_url() }}static/dist/css/app.css?v=4">
   <link rel="expect" href="#first-screen" blocking="render">
-  <link rel="icon" href="/static/favicon.ico">
-  <link rel="apple-touch-icon" href="/static/img/icons/apple-touch-icon.png">
-  <link rel="manifest" href="/static/manifest.json">
-  <script defer src="/static/js/sheet.js?v=2"></script>
-  <script defer src="/static/js/app.js?v=3"></script>
+  <link rel="icon" href="{{ crate::base_url() }}static/favicon.ico">
+  <link rel="apple-touch-icon" href="{{ crate::base_url() }}static/img/icons/apple-touch-icon.png">
+  <link rel="manifest" href="{{ crate::base_url() }}static/manifest.json">
+  <script defer src="{{ crate::base_url() }}static/js/sheet.js?v=3"></script>
+  <script defer src="{{ crate::base_url() }}static/js/app.js?v=4"></script>
   {% block scripts %}{% endblock %}
 </head>
 
@@ -21,11 +21,11 @@
   {% import "components/icons.html" as icon %}
   <a href="#content" class="btn btn-primary absolute top-2 left-2 z-50 not-focus:sr-only">Skip to content</a>
   <nav aria-label="Primary" class="main-nav">
-    <a href="/"{% if nav.home_active %} aria-current="page"{% endif %}>{% call icon::home() %}<span>Home</span></a>
-    <a href="/library"{% if nav.library_active %} aria-current="page"{% endif %}>{% call icon::library() %}<span>Library</span></a>
-    <a href="/tags"{% if nav.tags_active %} aria-current="page"{% endif %}>{% call icon::tag() %}<span>Tags</span></a>
+    <a href="{{ crate::base_url() }}"{% if nav.active == Some(crate::routes::presentation::ActivePage::Home) %} aria-current="page"{% endif %}>{% call icon::home() %}<span>Home</span></a>
+    <a href="{{ crate::base_url() }}library"{% if nav.active == Some(crate::routes::presentation::ActivePage::Library) %} aria-current="page"{% endif %}>{% call icon::library() %}<span>Library</span></a>
+    <a href="{{ crate::base_url() }}tags"{% if nav.active == Some(crate::routes::presentation::ActivePage::Tags) %} aria-current="page"{% endif %}>{% call icon::tag() %}<span>Tags</span></a>
     {% if nav.is_admin %}
-    <a href="/admin"{% if nav.admin_active %} aria-current="page"{% endif %}>{% call icon::admin() %}<span>Admin</span></a>
+    <a href="{{ crate::base_url() }}admin"{% if nav.active == Some(crate::routes::presentation::ActivePage::Admin) %} aria-current="page"{% endif %}>{% call icon::admin() %}<span>Admin</span></a>
     {% else %}
     <button type="button" data-open-sheet="account-sheet">{% call icon::account() %}<span>Account</span></button>
     {% endif %}
@@ -43,8 +43,8 @@
         <h1 id="account-title" class="mb-2 text-lg font-semibold">Account</h1>
         {% include "partials/theme-picker.html" %}
         <ul class="menu w-full p-0 text-base">
-          <li><a href="/change-password" class="py-3">Change password</a></li>
-          <li><a href="/logout" class="py-3">Log out</a></li>
+          <li><a href="{{ crate::base_url() }}change-password" class="py-3">Change password</a></li>
+          <li><a href="{{ crate::base_url() }}logout" class="py-3">Log out</a></li>
         </ul>
       </div>
       {% include "partials/sheet-close.html" %}
