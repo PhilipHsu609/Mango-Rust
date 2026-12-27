@@ -48,6 +48,11 @@ describe('OPDS catalog API', () => {
     const download = await fetch(`${BASE_URL}${downloadPath}`, { headers: { Authorization: AUTH_HEADER } });
     expect(download.status).toBe(200);
     const bytes = new Uint8Array(await download.arrayBuffer());
+    expect(download.headers.get('content-length')).toBe(String(bytes.length));
+    expect(download.headers.get('content-disposition')).toMatch(/^attachment; filename=".+\.zip"$/);
+    const rest = await fetch(`${BASE_URL}${downloadPath}`, { headers: { Authorization: AUTH_HEADER, Range: 'bytes=100-' } });
+    expect(rest.status).toBe(206);
+    expect(new Uint8Array(await rest.arrayBuffer())).toEqual(bytes.subarray(100));
     expect([...bytes.subarray(0, 4)]).toEqual([80, 75, 3, 4]);
   });
 

@@ -8,8 +8,19 @@ pub use thumbnail::{generate_thumbnail, get_thumbnail, shrink};
 
 use std::path::Path;
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::library::Entry;
+
+/// Largest page that is read, unpacked. Real pages of 127 megapixels stay below
+/// 60 MB, but a small archive can hold a page that fills the memory.
+const MAX_PAGE_BYTES: u64 = 128 * 1024 * 1024;
+
+fn page_too_large(name: &str) -> Error {
+    Error::Internal(format!(
+        "{name} is larger than {} MB unpacked",
+        MAX_PAGE_BYTES >> 20
+    ))
+}
 
 /// Get page image data from this archive or directory entry.
 pub async fn get_page(entry: &Entry, page: usize) -> Result<Vec<u8>> {
@@ -23,7 +34,18 @@ pub async fn get_page(entry: &Entry, page: usize) -> Result<Vec<u8>> {
 
     let image_name = &entry.image_files[page];
     if entry.path.is_dir() {
-        Ok(tokio::fs::read(entry.path.join(image_name)).await?)
+        use tokio::io::AsyncReadExt;
+
+        let mut data = Vec::new();
+        tokio::fs::File::open(entry.path.join(image_name))
+            .await?
+            .take(MAX_PAGE_BYTES + 1)
+            .read_to_end(&mut data)
+            .await?;
+        if data.len() as u64 > MAX_PAGE_BYTES {
+            return Err(page_too_large(image_name));
+        }
+        Ok(data)
     } else {
         archive::extract_image_from_archive(&entry.path, image_name).await
     }

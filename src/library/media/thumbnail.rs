@@ -1,7 +1,8 @@
 use crate::error::{Error, Result};
 use crate::library::Entry;
+use tokio::sync::Semaphore;
 
-use super::get_page;
+use super::{get_page, image_dimensions};
 
 /// Generate thumbnail from first page
 /// Returns (thumbnail_data, mime_type, size)
@@ -60,16 +61,51 @@ pub async fn generate_thumbnail(
     Ok(Some((buffer, mime, size as usize)))
 }
 
+/// Memory for images decoded at the same time, in MiB. Pages can have over 100
+/// megapixels, at 4 bytes each, and the page strip asks for several at once.
+const DECODING_BUDGET: u32 = 512;
+/// Decoding cost of a page with 16 megapixels
+const HUGE_PAGE: u32 = 64;
+static DECODING: Semaphore = Semaphore::const_new(DECODING_BUDGET as usize);
+
+/// Budget that decoding an image takes, or `None` if it can never fit.
+fn decoding_cost((width, height): (u32, u32)) -> Option<u32> {
+    let bytes = (u64::from(width) * u64::from(height)).saturating_mul(4);
+    u32::try_from(bytes.div_ceil(1024 * 1024))
+        .ok()
+        .filter(|cost| *cost <= DECODING_BUDGET)
+}
+
 /// Scale a page down to a JPEG 200 pixels wide, or 300 high if it is landscape.
 pub async fn shrink(page: Vec<u8>) -> Result<Vec<u8>> {
+    let size = image_dimensions(&page)
+        .ok_or_else(|| Error::Internal("Failed to scale image: unknown size".to_string()))?;
+    let cost = decoding_cost(size).ok_or_else(|| {
+        Error::Internal(format!(
+            "Failed to scale image: {} x {} pixels are too many",
+            size.0, size.1
+        ))
+    })?;
+    let budget = DECODING
+        .acquire_many(cost)
+        .await
+        .map_err(|e| Error::Internal(e.to_string()))?;
+
     let scale = move || -> image::ImageResult<Vec<u8>> {
-        let img = image::load_from_memory(&page)?;
+        // Held until the work ends, even if the client has left by then.
+        let _budget = budget;
+        let mut img = image::load_from_memory(&page)?;
         let (width, height) = if img.height() > img.width() {
             (200, u32::MAX)
         } else {
             (u32::MAX, 300)
         };
         let mut buffer = std::io::Cursor::new(Vec::new());
+        // The precise filter takes seconds on huge pages, so a fast one goes first
+        // and leaves it enough detail.
+        if cost > HUGE_PAGE {
+            img = img.thumbnail(width.saturating_mul(4), height.saturating_mul(4));
+        }
         img.resize(width, height, image::imageops::FilterType::Lanczos3)
             .write_to(&mut buffer, image::ImageFormat::Jpeg)?;
         Ok(buffer.into_inner())
@@ -91,4 +127,18 @@ pub async fn get_thumbnail(
         .await?;
 
     Ok(result.map(|row| (row.data, row.mime)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn large_real_pages_fit_the_decoding_budget_and_image_bombs_do_not() {
+        assert_eq!(decoding_cost((1700, 2460)), Some(16));
+        // The largest page of a real library
+        assert!(decoding_cost((8444, 15000)).is_some());
+        assert_eq!(decoding_cost((30000, 30000)), None);
+        assert_eq!(decoding_cost((u32::MAX, u32::MAX)), None);
+    }
 }

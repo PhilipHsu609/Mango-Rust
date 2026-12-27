@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
 
-use super::{image_dimensions, is_image_file};
+use super::{image_dimensions, is_image_file, page_too_large, MAX_PAGE_BYTES};
 use crate::error::Result;
 use crate::library::ordering::compare_numerically;
 
@@ -167,6 +167,28 @@ pub(super) async fn zip_page_dimensions(
     .map_err(|e| crate::error::Error::Internal(format!("Task join error: {}", e)))?
 }
 
+/// Collects a page from libarchive, and stops it when the page gets too large.
+#[derive(Default)]
+struct LimitedPage {
+    data: Vec<u8>,
+    too_large: bool,
+}
+
+impl std::io::Write for LimitedPage {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if (self.data.len() + bytes.len()) as u64 > MAX_PAGE_BYTES {
+            self.too_large = true;
+            return Err(std::io::Error::other("page too large"));
+        }
+        self.data.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// Extract a single image from archive (ZIP, RAR, 7z)
 /// Uses spawn_blocking to avoid blocking the async runtime
 pub(super) async fn extract_image_from_archive(
@@ -180,18 +202,25 @@ pub(super) async fn extract_image_from_archive(
         let file = std::fs::File::open(&path)?;
         let page = ZipIndex::open(file.try_clone()?).and_then(|zip| {
             let member = zip.members.iter().find(|member| member.name == name)?;
-            zip.read(member, u64::MAX)
+            zip.read(member, MAX_PAGE_BYTES + 1)
         });
         if let Some(page) = page {
+            if page.len() as u64 > MAX_PAGE_BYTES {
+                return Err(page_too_large(&name));
+            }
             return Ok(page);
         }
 
-        let mut buffer = Vec::new();
-        compress_tools::uncompress_archive_file(file, &mut buffer, &name).map_err(|e| {
+        let mut page = LimitedPage::default();
+        let extracted = compress_tools::uncompress_archive_file(file, &mut page, &name);
+        if page.too_large {
+            return Err(page_too_large(&name));
+        }
+        extracted.map_err(|e| {
             crate::error::Error::Internal(format!("Failed to extract {}: {}", name, e))
         })?;
 
-        Ok(buffer)
+        Ok(page.data)
     })
     .await
     .map_err(|e| crate::error::Error::Internal(format!("Task join error: {}", e)))?
@@ -360,5 +389,32 @@ mod tests {
         let (_dir, path) = write_zip(b"Rar!\x1a\x07\x00 not a zip");
         let names = ["1.png".to_string()];
         assert_eq!(zip_page_dimensions(&path, &names).await.unwrap(), [None]);
+    }
+
+    #[tokio::test]
+    async fn pages_that_unpack_to_too_much_are_refused() {
+        use rawzip::CompressionMethod as Method;
+        let page = vec![0; super::MAX_PAGE_BYTES as usize + 1];
+        let bytes = zip_with(&[
+            ("1.png", Method::DEFLATE, &page),
+            ("2.png", Method::DEFLATE, &page[1..]),
+        ]);
+        assert!(bytes.len() < 1024 * 1024);
+        let (_dir, path) = write_zip(&bytes);
+        let error = |result: crate::error::Result<Vec<u8>>| result.unwrap_err().to_string();
+        assert!(error(extract_image_from_archive(&path, "1.png").await).contains("larger than"));
+        let largest = extract_image_from_archive(&path, "2.png").await.unwrap();
+        assert_eq!(largest.len() as u64, super::MAX_PAGE_BYTES);
+
+        // A backslash in any name leaves the whole archive to libarchive.
+        let bytes = zip_with(&[
+            ("1.png", Method::DEFLATE, &page),
+            ("2.png", Method::DEFLATE, &page[1..]),
+            ("a\\b.txt", Method::STORE, b""),
+        ]);
+        let (_dir, path) = write_zip(&bytes);
+        assert!(error(extract_image_from_archive(&path, "1.png").await).contains("larger than"));
+        let largest = extract_image_from_archive(&path, "2.png").await.unwrap();
+        assert_eq!(largest.len() as u64, super::MAX_PAGE_BYTES);
     }
 }
