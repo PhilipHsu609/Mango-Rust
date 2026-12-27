@@ -9,14 +9,12 @@ use crate::{
     auth::User,
     error::{Error, Result},
     library::{
-        ordering::{
-            compare_title_keys, sort_entries, EntryOrdering, SortOptions, TitleNameOrder,
-            TitleSortKey,
-        },
+        ordering::{compare_title_keys, EntryOrdering, SortOptions, TitleNameOrder, TitleSortKey},
         reading::title_progress_percent,
         Library, SortMethod, Title,
     },
     routes::{
+        api::catalog::sorted_entries,
         cards::{count, title_cover, title_name, EntryCard, TitleCard},
         presentation::{render_error, sort_choices, NavigationState, SortChoice},
     },
@@ -142,16 +140,15 @@ async fn title_view(
         titles.push(card);
     }
 
-    let mut entries = Vec::with_capacity(title.entries.len());
-    for entry in &title.entries {
-        let sort_title = state
-            .storage
-            .get_entry_sort_title(&entry.id)
-            .await?
-            .unwrap_or_else(|| entry.title.clone());
-        entries.push((entry, sort_title));
-    }
-    sort_entries(&mut entries, &info, username, options, EntryOrdering::Book);
+    let entries = sorted_entries(
+        &state.storage,
+        title,
+        &info,
+        username,
+        options,
+        EntryOrdering::Book,
+    )
+    .await?;
 
     Ok(TitleView {
         id: title.id.clone(),

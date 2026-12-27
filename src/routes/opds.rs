@@ -5,7 +5,10 @@ use axum::{
     response::IntoResponse,
 };
 
-use super::api::media::join_base_url;
+use super::{
+    api::{catalog::entry_cover_url, media::archive_mime_type},
+    cards::title_name,
+};
 use crate::{error::Result, AppState};
 
 /// Template for OPDS main catalog feed
@@ -43,7 +46,7 @@ struct OPDSEntryInfo {
     id: String,
     title: String,
     cover_url: String,
-    mime_type: String,
+    mime_type: &'static str,
 }
 
 /// OPDS route: GET /opds
@@ -60,11 +63,7 @@ pub async fn opds_index(
         let info = lib.metadata().read(&title.path).await?;
         opds_titles.push(OPDSTitleEntry {
             id: title.id.clone(),
-            name: if info.display_name.is_empty() {
-                title.title.clone()
-            } else {
-                info.display_name.clone()
-            },
+            name: title_name(title, &info),
         });
     }
 
@@ -104,22 +103,14 @@ pub async fn opds_title(
     let info = lib.metadata().read(&title.path).await?;
     let opds_title = OPDSTitleInfo {
         id: title.id.clone(),
-        name: if info.display_name.is_empty() {
-            title.title.clone()
-        } else {
-            info.display_name.clone()
-        },
+        name: title_name(title, &info),
         titles: {
             let mut nested_titles = Vec::with_capacity(title.nested_titles.len());
             for nested in &title.nested_titles {
                 let nested_info = lib.metadata().read(&nested.path).await?;
                 nested_titles.push(OPDSTitleEntry {
                     id: nested.id.clone(),
-                    name: if nested_info.display_name.is_empty() {
-                        nested.title.clone()
-                    } else {
-                        nested_info.display_name.clone()
-                    },
+                    name: title_name(nested, &nested_info),
                 });
             }
             nested_titles
@@ -130,6 +121,7 @@ pub async fn opds_title(
     let opds_entries: Vec<OPDSEntryInfo> = title
         .entries
         .iter()
+        .filter(|entry| entry.err_msg.is_none())
         .map(|entry| OPDSEntryInfo {
             id: entry.id.clone(),
             title: info
@@ -138,13 +130,8 @@ pub async fn opds_title(
                 .filter(|name| !name.is_empty())
                 .cloned()
                 .unwrap_or_else(|| entry.title.clone()),
-            cover_url: info
-                .entry_cover_url
-                .get(&entry.title)
-                .filter(|url| !url.is_empty())
-                .map(|url| join_base_url(&base_url, url))
-                .unwrap_or_else(|| format!("{}api/cover/{}/{}", base_url, title.id, entry.id)),
-            mime_type: get_mime_type(&entry.path),
+            cover_url: entry_cover_url(&base_url, title, entry, &info),
+            mime_type: archive_mime_type(&entry.path),
         })
         .collect();
 
@@ -170,21 +157,4 @@ pub async fn opds_title(
 
 fn get_base_url(state: &AppState) -> String {
     state.config.base_url.clone()
-}
-
-/// Determine MIME type from file path
-fn get_mime_type(path: &std::path::Path) -> String {
-    match path.extension().and_then(|extension| extension.to_str()) {
-        Some(extension)
-            if extension.eq_ignore_ascii_case("cbz") || extension.eq_ignore_ascii_case("zip") =>
-        {
-            "application/zip".to_string()
-        }
-        Some(extension)
-            if extension.eq_ignore_ascii_case("cbr") || extension.eq_ignore_ascii_case("rar") =>
-        {
-            "application/x-rar-compressed".to_string()
-        }
-        _ => "application/octet-stream".to_string(),
-    }
 }

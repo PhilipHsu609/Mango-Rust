@@ -151,7 +151,7 @@ pub async fn get_cover(
     Ok(image_response(data, &mime, previous_etag, cache_control).into_response())
 }
 
-pub(in crate::routes) fn join_base_url(base_url: &str, path: &str) -> String {
+pub(super) fn join_base_url(base_url: &str, path: &str) -> String {
     if path.starts_with("http://") || path.starts_with("https://") {
         path.to_string()
     } else {
@@ -176,11 +176,7 @@ pub async fn download_entry(
         Err(error) => return (StatusCode::NOT_FOUND, error.to_string()).into_response(),
     };
 
-    let mime_type = match entry.path.extension().and_then(|e| e.to_str()) {
-        Some("cbz") | Some("zip") => "application/zip",
-        Some("cbr") | Some("rar") => "application/x-rar-compressed",
-        _ => "application/octet-stream",
-    };
+    let mime_type = archive_mime_type(&entry.path);
     let filename = entry
         .path
         .file_name()
@@ -198,21 +194,84 @@ pub async fn download_entry(
         .into_response()
 }
 
-/// Guess MIME type from image data magic bytes
-fn guess_mime_type(data: &[u8]) -> &'static str {
-    if data.len() < 4 {
-        return "application/octet-stream";
-    }
-
-    // Check magic bytes
-    match &data[0..4] {
-        [0xFF, 0xD8, 0xFF, ..] => "image/jpeg",
-        [0x89, 0x50, 0x4E, 0x47] => "image/png",
-        [0x47, 0x49, 0x46, 0x38] => "image/gif",
-        [0x52, 0x49, 0x46, 0x46] => "image/webp", // RIFF header (WebP)
-        [0x42, 0x4D, ..] => "image/bmp",
+/// MIME type of an archive, from its extension
+pub(in crate::routes) fn archive_mime_type(path: &std::path::Path) -> &'static str {
+    let extension = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase);
+    match extension.as_deref() {
+        Some("zip") => "application/zip",
+        Some("rar") => "application/x-rar-compressed",
+        Some("cbz") => "application/vnd.comicbook+zip",
+        Some("cbr") => "application/vnd.comicbook-rar",
         _ => "application/octet-stream",
     }
+}
+
+const SVG_MIME_TYPE: &str = "image/svg+xml";
+
+/// Guess MIME type from the start of the image data
+fn guess_mime_type(data: &[u8]) -> &'static str {
+    match data {
+        [0xFF, 0xD8, 0xFF, _, ..] => "image/jpeg",
+        [0x89, b'P', b'N', b'G', ..] => "image/png",
+        [b'G', b'I', b'F', b'8', ..] => "image/gif",
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "image/webp",
+        // A bare JPEG XL codestream, or one inside a container
+        [0xFF, 0x0A, ..] | [0, 0, 0, 0x0C, b'J', b'X', b'L', b' ', 0x0D, 0x0A, 0x87, 0x0A, ..] => {
+            "image/jxl"
+        }
+        [b'B', b'M', _, _, ..] => "image/bmp",
+        _ if is_avif(data) => "image/avif",
+        _ if is_svg(data) => SVG_MIME_TYPE,
+        _ => "application/octet-stream",
+    }
+}
+
+fn is_avif(data: &[u8]) -> bool {
+    let [a, b, c, d, b'f', b't', b'y', b'p', ..] = *data else {
+        return false;
+    };
+    let end = data.len().min(u32::from_be_bytes([a, b, c, d]) as usize);
+    // AVIF may be the main brand or only one of the compatible brands.
+    data.get(8..end).is_some_and(|brands| {
+        brands
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|brand| brand == b"avif" || brand == b"avis")
+    })
+}
+
+fn is_svg(data: &[u8]) -> bool {
+    let text = data
+        .strip_prefix(b"\xEF\xBB\xBF")
+        .unwrap_or(data)
+        .trim_ascii_start();
+    let prolog = [&b"<?xml"[..], b"<!--", b"<!DOCTYPE svg"];
+    text.starts_with(b"<svg")
+        || (prolog.iter().any(|start| text.starts_with(start))
+            && text.windows(4).any(|tag| tag == b"<svg"))
+}
+
+/// An SVG opened directly is a document of this site and could run scripts as the user.
+pub fn forbid_svg_scripts<B>(
+    mut response: axum::response::Response<B>,
+) -> axum::response::Response<B> {
+    let headers = response.headers_mut();
+    if headers
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|mime| mime == SVG_MIME_TYPE)
+    {
+        headers.insert(
+            header::CONTENT_SECURITY_POLICY,
+            axum::http::HeaderValue::from_static(
+                "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:",
+            ),
+        );
+    }
+    response
 }
 
 fn image_response(
@@ -243,7 +302,7 @@ fn image_response(
         header::CACHE_CONTROL,
         cache_control.parse().expect("static cache-control header"),
     );
-    (StatusCode::OK, headers, data).into_response()
+    forbid_svg_scripts((StatusCode::OK, headers, data).into_response())
 }
 
 // ========== Dimensions API (for reader) ==========
@@ -412,26 +471,18 @@ pub async fn upload_cover(
             .extension()
             .and_then(|extension| extension.to_str())
             .map(str::to_ascii_lowercase)
+            .filter(|extension| {
+                [
+                    "jpg", "jpeg", "jpe", "jfif", "png", "webp", "apng", "avif", "gif", "svg",
+                    "jxl",
+                ]
+                .contains(&extension.as_str())
+            })
             .ok_or_else(|| {
                 crate::error::Error::BadRequest(
                     "The uploaded image must be either JPEG or PNG".to_string(),
                 )
             })?;
-        let _mime = match extension.as_str() {
-            "jpg" | "jpeg" | "jpe" | "jfif" => "image/jpeg",
-            "png" => "image/png",
-            "webp" => "image/webp",
-            "apng" => "image/apng",
-            "avif" => "image/avif",
-            "gif" => "image/gif",
-            "svg" => "image/svg+xml",
-            "jxl" => "image/jxl",
-            _ => {
-                return Err(crate::error::Error::BadRequest(
-                    "The uploaded image must be either JPEG or PNG".to_string(),
-                ))
-            }
-        };
 
         let (title_path, entry_title) = {
             let lib = state.library.load();
@@ -491,17 +542,73 @@ pub async fn upload_cover(
 
     match result {
         Ok(()) => Json(serde_json::json!({ "success": true })).into_response(),
-        Err(error) => Json(serde_json::json!({
-            "success": false,
-            "error": error.to_string()
-        }))
-        .into_response(),
+        Err(error) => api_failure(error.to_string()).into_response(),
     }
 }
 
 #[cfg(test)]
 mod parity_contract_tests {
-    use super::page_index;
+    use super::{archive_mime_type, guess_mime_type, page_index};
+
+    #[test]
+    fn archive_types_ignore_extension_case() {
+        for (name, mime) in [
+            ("a.zip", "application/zip"),
+            ("a.RAR", "application/x-rar-compressed"),
+            ("a.CBZ", "application/vnd.comicbook+zip"),
+            ("a.Cbr", "application/vnd.comicbook-rar"),
+            ("a.7z", "application/octet-stream"),
+            ("zip", "application/octet-stream"),
+        ] {
+            assert_eq!(archive_mime_type(name.as_ref()), mime, "{name}");
+        }
+    }
+
+    #[test]
+    fn page_types_come_from_the_data() {
+        let cases: [(&[u8], &str); 19] = [
+            (b"\xFF\xD8\xFF\xE0", "image/jpeg"),
+            (b"\x89PNG\r\n\x1A\n", "image/png"),
+            (b"GIF89a", "image/gif"),
+            (b"BM\0\0", "image/bmp"),
+            (b"RIFF\x10\0\0\0WEBPVP8 ", "image/webp"),
+            (b"RIFF\x10\0\0\0WAVEfmt ", "application/octet-stream"),
+            (b"RIFF", "application/octet-stream"),
+            (b"\xFF\x0A\0\0", "image/jxl"),
+            (b"\0\0\0\x0CJXL \r\n\x87\n", "image/jxl"),
+            (b"\0\0\0\x14ftypavif\0\0\0\0mif1", "image/avif"),
+            (b"\0\0\0\x14ftypmif1\0\0\0\0avis", "image/avif"),
+            // The brand is outside the box.
+            (
+                b"\0\0\0\x10ftypheic\0\0\0\0avif",
+                "application/octet-stream",
+            ),
+            (b"\0\0\0\0ftyp", "application/octet-stream"),
+            (
+                b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+                "image/svg+xml",
+            ),
+            (
+                b"\xEF\xBB\xBF\n<?xml version=\"1.0\"?>\n<!-- a --><svg/>",
+                "image/svg+xml",
+            ),
+            (b"<!DOCTYPE svg><svg/>", "image/svg+xml"),
+            (
+                b"<?xml version=\"1.0\"?><html/>",
+                "application/octet-stream",
+            ),
+            (b"<!DOCTYPE html><svg/>", "application/octet-stream"),
+            (b"", "application/octet-stream"),
+        ];
+        for (data, mime) in cases {
+            assert_eq!(
+                guess_mime_type(data),
+                mime,
+                "{:?}",
+                String::from_utf8_lossy(data)
+            );
+        }
+    }
 
     #[test]
     fn reader_pages_are_one_based() {
