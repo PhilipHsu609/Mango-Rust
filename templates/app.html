@@ -21,11 +21,11 @@
   {% import "components/icons.html" as icon %}
   <a href="#content" class="btn btn-primary absolute top-2 left-2 z-50 not-focus:sr-only">Skip to content</a>
   <nav aria-label="Primary" class="main-nav">
-    <a href="/"{% if nav.home_active %} aria-current="page"{% endif %}>{% call icon::home() %}<span>Home</span></a>
-    <a href="/library"{% if nav.library_active %} aria-current="page"{% endif %}>{% call icon::library() %}<span>Library</span></a>
-    <a href="/tags"{% if nav.tags_active %} aria-current="page"{% endif %}>{% call icon::tag() %}<span>Tags</span></a>
+    <a href="/"{% if nav.active == Some(crate::routes::presentation::ActivePage::Home) %} aria-current="page"{% endif %}>{% call icon::home() %}<span>Home</span></a>
+    <a href="/library"{% if nav.active == Some(crate::routes::presentation::ActivePage::Library) %} aria-current="page"{% endif %}>{% call icon::library() %}<span>Library</span></a>
+    <a href="/tags"{% if nav.active == Some(crate::routes::presentation::ActivePage::Tags) %} aria-current="page"{% endif %}>{% call icon::tag() %}<span>Tags</span></a>
     {% if nav.is_admin %}
-    <a href="/admin"{% if nav.admin_active %} aria-current="page"{% endif %}>{% call icon::admin() %}<span>Admin</span></a>
+    <a href="/admin"{% if nav.active == Some(crate::routes::presentation::ActivePage::Admin) %} aria-current="page"{% endif %}>{% call icon::admin() %}<span>Admin</span></a>
     {% else %}
     <button type="button" data-open-sheet="account-sheet">{% call icon::account() %}<span>Account</span></button>
     {% endif %}

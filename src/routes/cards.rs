@@ -3,7 +3,7 @@ use crate::{
     routes::presentation::split_entry_name,
 };
 
-const UNREADABLE_COVER: &str = "/static/img/icons/icon_x192.png";
+/// Shown for entries that cannot be read and titles without a readable entry.
 const NO_COVER: &str = "/static/img/icons/icon_x192.png";
 
 /// An entry as shown on cards, in lists, and in its options sheet.
@@ -45,7 +45,7 @@ impl EntryCard {
             pages: entry.pages,
             progress: info.get_progress(username, &entry.title).unwrap_or(0),
             cover_url: if entry.err_msg.is_some() {
-                UNREADABLE_COVER.to_string()
+                NO_COVER.to_string()
             } else {
                 set(&info.entry_cover_url)
                     .unwrap_or_else(|| format!("/api/cover/{}/{}", title.id, entry.id))

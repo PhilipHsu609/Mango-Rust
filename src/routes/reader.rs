@@ -13,7 +13,7 @@ use crate::{
     },
     routes::{
         cards::{title_name, EntryCard},
-        presentation::render_error,
+        presentation::{render_error, NavigationState},
     },
     AppState,
 };
@@ -38,7 +38,7 @@ struct ReaderTemplate {
 #[derive(Template)]
 #[template(path = "reader-error.html")]
 struct ReaderErrorTemplate {
-    nav: crate::routes::presentation::NavigationState,
+    nav: NavigationState,
     entry_path: String,
     err_msg: String,
     next_entry_url: Option<String>,
@@ -179,11 +179,8 @@ pub async fn reader_continue(
             .and_then(|index| ordered.get(index + 1))
             .map(|(item, _)| format!("/reader/{}/{}", title_id, item.id));
         let template = ReaderErrorTemplate {
-            nav: crate::routes::presentation::NavigationState {
-                home_active: false,
-                library_active: false,
-                tags_active: false,
-                admin_active: false,
+            nav: NavigationState {
+                active: None,
                 is_admin: state.storage.is_admin(&username).await?,
             },
             entry_path: entry.path.display().to_string(),

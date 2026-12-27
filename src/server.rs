@@ -162,10 +162,7 @@ async fn browser_error_pages(
         _ => false,
     };
     let nav = NavigationState {
-        home_active: false,
-        library_active: false,
-        tags_active: false,
-        admin_active: false,
+        active: None,
         is_admin,
     };
     let html = ErrorPageTemplate { nav, message }

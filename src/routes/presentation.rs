@@ -1,59 +1,43 @@
 use crate::error::Error;
-/// Navigation state for templates
-/// Tracks which page is currently active in the navigation menu
-/// and user permission level for conditional UI rendering
-#[derive(Debug, Clone, serde::Serialize)]
+
+/// A page linked from the navigation menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActivePage {
+    Home,
+    Library,
+    Tags,
+    Admin,
+}
+
+/// The highlighted menu entry, if any, and whether to show the admin entry.
+#[derive(Debug, Clone)]
 pub struct NavigationState {
-    pub home_active: bool,
-    pub library_active: bool,
-    pub tags_active: bool,
-    pub admin_active: bool,
+    pub active: Option<ActivePage>,
     pub is_admin: bool,
 }
 
 impl NavigationState {
-    /// Create navigation state with home page active
+    fn on(page: ActivePage) -> Self {
+        Self {
+            active: Some(page),
+            is_admin: false,
+        }
+    }
+
     pub fn home() -> Self {
-        Self {
-            home_active: true,
-            library_active: false,
-            tags_active: false,
-            admin_active: false,
-            is_admin: false,
-        }
+        Self::on(ActivePage::Home)
     }
 
-    /// Create navigation state with library page active
     pub fn library() -> Self {
-        Self {
-            home_active: false,
-            library_active: true,
-            tags_active: false,
-            admin_active: false,
-            is_admin: false,
-        }
+        Self::on(ActivePage::Library)
     }
 
-    /// Create navigation state with tags page active
     pub fn tags() -> Self {
-        Self {
-            home_active: false,
-            library_active: false,
-            tags_active: true,
-            admin_active: false,
-            is_admin: false,
-        }
+        Self::on(ActivePage::Tags)
     }
 
-    /// Create navigation state with admin page active
     pub fn admin() -> Self {
-        Self {
-            home_active: false,
-            library_active: false,
-            tags_active: false,
-            admin_active: true,
-            is_admin: false,
-        }
+        Self::on(ActivePage::Admin)
     }
 
     /// Builder method to set admin permission status
