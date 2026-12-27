@@ -88,16 +88,8 @@ pub async fn cache_load_library_api(
 ) -> Result<Json<serde_json::Value>> {
     // A scan publishing mid-load would otherwise be overwritten by an older cache.
     let _scan_guard = crate::library::scan::SCAN_LOCK.lock().await;
-    // Build new library instance and try to load from cache
-    let mut new_lib = crate::library::Library::new(
-        state.config.library_path.clone(),
-        state.storage.clone(),
-        &state.config,
-    );
 
-    let loaded = new_lib.try_load_from_cache().await?;
-
-    if loaded {
+    if let Some(new_lib) = state.library.load_full().reload_from_cache().await? {
         let stats = new_lib.stats();
 
         // Atomically swap the new library in

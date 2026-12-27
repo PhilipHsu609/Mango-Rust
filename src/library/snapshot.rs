@@ -44,6 +44,13 @@ impl Library {
         }
     }
 
+    /// Load a replacement for this library from the cache file, if it is valid.
+    /// Both share one metadata store, so progress saved through either is kept.
+    pub async fn reload_from_cache(&self) -> Result<Option<Self>> {
+        let mut library = self.clone();
+        Ok(library.try_load_from_cache().await?.then_some(library))
+    }
+
     /// Try to load library from cache
     /// Returns Ok(true) if loaded from cache, Ok(false) if cache miss/invalid
     pub async fn try_load_from_cache(&mut self) -> Result<bool> {
