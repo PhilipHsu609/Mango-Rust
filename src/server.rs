@@ -197,19 +197,37 @@ pub async fn run(config: Config) -> Result<()> {
     // Wrap config in Arc early (needed for periodic scanner)
     let config = Arc::new(config);
 
+    if !config.library_path.is_dir() {
+        tracing::info!("The library folder does not exist, creating it");
+        if let Err(error) = tokio::fs::create_dir_all(&config.library_path).await {
+            tracing::error!("Failed to create the library folder: {}", error);
+        }
+    }
+
     // Initialize library scanner
     tracing::info!("Initializing library");
     let mut library = Library::new(config.library_path.clone(), storage.clone(), &config);
 
     // Try to load from cache first (fast)
-    let cache_loaded = library.try_load_from_cache().await?;
+    library.try_load_from_cache().await?;
 
     // Use ArcSwap for lock-free reads
     let library = Arc::new(ArcSwap::from_pointee(library));
 
-    // Publish completed root scans to readers while scanning in the background.
-    if !cache_loaded {
-        tracing::info!("Cache not available, starting background library scan...");
+    // Scan in the background now, also when the cache was loaded: it may be outdated.
+    if config.scan_interval_minutes > 0 {
+        tracing::info!(
+            "Starting periodic library scanner (interval: {} minutes)",
+            config.scan_interval_minutes
+        );
+        spawn_periodic_scanner(
+            library.clone(),
+            storage.clone(),
+            config.clone(),
+            config.scan_interval_minutes as u64,
+        );
+    } else {
+        tracing::info!("Periodic library scanning disabled, scanning once");
         let library_clone = library.clone();
         let storage_clone = storage.clone();
         let config_clone = config.clone();
@@ -237,22 +255,6 @@ pub async fn run(config: Config) -> Result<()> {
                 }
             }
         });
-    }
-
-    // Start periodic scanner if configured (similar to original Mango)
-    if config.scan_interval_minutes > 0 {
-        tracing::info!(
-            "Starting periodic library scanner (interval: {} minutes)",
-            config.scan_interval_minutes
-        );
-        spawn_periodic_scanner(
-            library.clone(),
-            storage.clone(),
-            config.clone(),
-            config.scan_interval_minutes as u64,
-        );
-    } else {
-        tracing::info!("Periodic library scanning disabled (scan_interval_minutes = 0)");
     }
 
     if config.thumbnail_generation_interval_hours > 0 {

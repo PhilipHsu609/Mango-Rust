@@ -28,7 +28,7 @@ pub struct Config {
     /// Mango key without effect: there is no download queue
     pub queue_db_path: PathBuf,
 
-    /// Library scan interval in minutes (0 = manual only)
+    /// Library scan interval in minutes (0 = only at startup and on request)
     pub scan_interval_minutes: u32,
 
     /// Thumbnail generation interval in hours (0 = manual only)
