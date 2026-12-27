@@ -106,14 +106,10 @@ impl TitleInfo {
 
     /// Set last read timestamp for a specific entry title.
     pub fn set_last_read(&mut self, username: &str, entry_title: &str, timestamp: i64) {
-        let datetime = chrono::DateTime::from_timestamp(timestamp, 0)
-            .unwrap_or_else(|| chrono::DateTime::from_timestamp(0, 0).unwrap());
-        let iso_string = datetime.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-
         self.last_read
             .entry(username.to_string())
             .or_default()
-            .insert(entry_title.to_string(), iso_string);
+            .insert(entry_title.to_string(), format_timestamp(timestamp));
     }
 
     /// Get date added timestamp for an entry title.
@@ -127,11 +123,8 @@ impl TitleInfo {
 
     /// Set date added timestamp for an entry title.
     pub fn set_date_added(&mut self, entry_title: &str, timestamp: i64) {
-        let datetime = chrono::DateTime::from_timestamp(timestamp, 0)
-            .unwrap_or_else(|| chrono::DateTime::from_timestamp(0, 0).unwrap());
-        let iso_string = datetime.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-
-        self.date_added.insert(entry_title.to_string(), iso_string);
+        self.date_added
+            .insert(entry_title.to_string(), format_timestamp(timestamp));
     }
 
     /// Migrate Rust's former entry-ID keys to Mango's entry-title keys.
@@ -218,13 +211,9 @@ impl TitleInfo {
 
     /// Set date added for an entry title if not already set.
     pub fn set_date_added_if_new(&mut self, entry_title: &str, timestamp: i64) {
-        let datetime = chrono::DateTime::from_timestamp(timestamp, 0)
-            .unwrap_or_else(|| chrono::DateTime::from_timestamp(0, 0).unwrap());
-        let iso_string = datetime.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-
         self.date_added
             .entry(entry_title.to_string())
-            .or_insert(iso_string);
+            .or_insert_with(|| format_timestamp(timestamp));
     }
 
     /// Get sort preference for a specific user
@@ -238,6 +227,13 @@ impl TitleInfo {
         self.sort_by
             .insert(username.to_string(), (method.to_string(), ascending));
     }
+}
+
+/// Mango's UTC RFC 3339 representation of a Unix timestamp.
+fn format_timestamp(timestamp: i64) -> String {
+    chrono::DateTime::from_timestamp(timestamp, 0)
+        .unwrap_or_default()
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
 fn normalize_utc_timestamp(value: &str) -> Option<String> {
