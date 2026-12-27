@@ -13,13 +13,16 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 static DONE: AtomicUsize = AtomicUsize::new(0);
 static TOTAL: AtomicUsize = AtomicUsize::new(0);
 
-/// Share of entries handled by the running job; 0 when none is running.
-pub fn prepare_progress() -> f64 {
+/// Share of entries handled by the running job; `None` when none is running.
+pub fn prepare_progress() -> Option<f64> {
+    if !RUNNING.load(Ordering::Acquire) {
+        return None;
+    }
     let total = TOTAL.load(Ordering::Relaxed);
     if total == 0 {
-        return 0.0;
+        return Some(0.0);
     }
-    (DONE.load(Ordering::Relaxed) as f64 / total as f64).min(1.0)
+    Some((DONE.load(Ordering::Relaxed) as f64 / total as f64).min(1.0))
 }
 
 /// Marks the job as running until dropped, including when it panics.
@@ -44,10 +47,27 @@ impl Drop for Job {
 
 /// Store the thumbnail and page dimensions of every entry that lacks them.
 /// Does nothing while another run is active.
-pub async fn prepare_entries(library: &SharedLibrary, storage: &Storage) -> Result<()> {
-    let Some(_job) = Job::begin() else {
-        return Ok(());
+async fn prepare_entries(library: &SharedLibrary, storage: &Storage) -> Result<()> {
+    match Job::begin() {
+        Some(job) => run(job, library, storage).await,
+        None => Ok(()),
+    }
+}
+
+/// Like [`prepare_entries`], but in the background. The job counts as running
+/// from the moment this returns.
+pub fn start_preparation(library: SharedLibrary, storage: Storage) {
+    let Some(job) = Job::begin() else {
+        return;
     };
+    tokio::spawn(async move {
+        if let Err(error) = run(job, &library, &storage).await {
+            tracing::error!("Preparing covers and page sizes failed: {}", error);
+        }
+    });
+}
+
+async fn run(_job: Job, library: &SharedLibrary, storage: &Storage) -> Result<()> {
     let start = std::time::Instant::now();
     let thumbnails = storage.thumbnail_ids().await?;
     let dimensions = storage.dimension_counts().await?;
@@ -174,12 +194,16 @@ mod tests {
             .map(|page| (page.width, page.height))
             .collect();
         assert_eq!(sizes, [(300, 400), (500, 200)]);
-        assert_eq!(prepare_progress(), 0.0);
+        assert_eq!(prepare_progress(), None);
 
         // Nothing left to do, so a second run does not pause for any entry.
         let start = std::time::Instant::now();
         prepare_entries(&shared, &storage).await.unwrap();
         assert!(start.elapsed() < PAUSE);
+
+        // Running at once, before the background task was scheduled.
+        start_preparation(shared, storage);
+        assert_eq!(prepare_progress(), Some(0.0));
         drop(temp);
     }
 }

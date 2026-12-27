@@ -113,7 +113,7 @@ fn print_help(path: &[&str]) {
 
 async fn run_user_command(command: UserCommand, config_path: Option<&str>) -> Result<(), String> {
     let config = Config::load(config_path).map_err(|error| error.to_string())?;
-    let storage = Storage::new(&config.database_url())
+    let storage = Storage::new(&config.db_path)
         .await
         .map_err(|error| error.to_string())?;
 
@@ -168,4 +168,30 @@ async fn run_user_command(command: UserCommand, config_path: Option<&str>) -> Re
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn user_commands_do_not_create_an_admin_with_an_unseen_password() {
+        let directory = tempfile::tempdir().unwrap();
+        let db_path = directory.path().join("mango.db");
+        let config_path = directory.path().join("config.yml");
+        std::fs::write(&config_path, format!("db_path: {}\n", db_path.display())).unwrap();
+
+        run_user_command(UserCommand::List, config_path.to_str())
+            .await
+            .unwrap();
+
+        let storage = Storage::new(&db_path).await.unwrap();
+        assert!(storage.list_users().await.unwrap().is_empty());
+        // The server still creates one, because it logs the password.
+        storage.init_admin_if_needed().await.unwrap();
+        assert_eq!(
+            storage.list_users().await.unwrap(),
+            [("admin".to_string(), true)]
+        );
+    }
 }

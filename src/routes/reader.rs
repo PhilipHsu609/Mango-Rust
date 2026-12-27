@@ -8,12 +8,13 @@ use crate::{
     auth::Username,
     error::{Error, Result},
     library::{
-        ordering::{sort_entries, EntryOrdering, SortOptions},
+        ordering::{EntryOrdering, SortOptions},
         Entry, SortMethod, Title, TitleInfo,
     },
     routes::{
+        api::catalog::sorted_entries,
         cards::{title_name, EntryCard},
-        presentation::render_error,
+        presentation::{render_error, url, NavigationState},
     },
     AppState,
 };
@@ -38,7 +39,7 @@ struct ReaderTemplate {
 #[derive(Template)]
 #[template(path = "reader-error.html")]
 struct ReaderErrorTemplate {
-    nav: crate::routes::presentation::NavigationState,
+    nav: NavigationState,
     entry_path: String,
     err_msg: String,
     next_entry_url: Option<String>,
@@ -55,17 +56,9 @@ async fn ordered_entries<'a>(
         .get_sort_by(username)
         .map(|(method, ascending)| (SortMethod::parse(&method), ascending))
         .unwrap_or((SortMethod::Auto, true));
-    let mut ordered_entries = Vec::with_capacity(title.entries.len());
-    for item in &title.entries {
-        let sort_title = state
-            .storage
-            .get_entry_sort_title(&item.id)
-            .await?
-            .unwrap_or_else(|| item.title.clone());
-        ordered_entries.push((item, sort_title));
-    }
-    sort_entries(
-        &mut ordered_entries,
+    sorted_entries(
+        &state.storage,
+        title,
         info,
         username,
         SortOptions {
@@ -73,8 +66,8 @@ async fn ordered_entries<'a>(
             ascending,
         },
         EntryOrdering::Reader,
-    );
-    Ok(ordered_entries)
+    )
+    .await
 }
 
 /// Entries to offer after the current one: the ones that follow it first, so a
@@ -142,7 +135,7 @@ pub async fn reader(
         current_page: page,
         more: more_entries(&entries, current),
         entries,
-        exit_url: format!("/book/{}", title.id),
+        exit_url: url(&format!("/book/{}", title.id)),
         title_id,
         entry_id,
     };
@@ -177,19 +170,16 @@ pub async fn reader_continue(
             .iter()
             .position(|(item, _)| item.id == entry_id)
             .and_then(|index| ordered.get(index + 1))
-            .map(|(item, _)| format!("/reader/{}/{}", title_id, item.id));
+            .map(|(item, _)| url(&format!("/reader/{}/{}", title_id, item.id)));
         let template = ReaderErrorTemplate {
-            nav: crate::routes::presentation::NavigationState {
-                home_active: false,
-                library_active: false,
-                tags_active: false,
-                admin_active: false,
+            nav: NavigationState {
+                active: None,
                 is_admin: state.storage.is_admin(&username).await?,
             },
             entry_path: entry.path.display().to_string(),
             err_msg: err_msg.clone(),
             next_entry_url,
-            exit_url: format!("/book/{}", title.id),
+            exit_url: url(&format!("/book/{}", title.id)),
         };
         return Ok(Html(template.render().map_err(render_error)?).into_response());
     }
@@ -218,7 +208,7 @@ pub async fn reader_continue(
         progress_page.max(1)
     };
 
-    Ok(Redirect::to(&format!("/reader/{}/{}/{}", title_id, entry_id, page)).into_response())
+    Ok(Redirect::to(&url(&format!("/reader/{}/{}/{}", title_id, entry_id, page))).into_response())
 }
 
 #[cfg(test)]

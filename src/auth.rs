@@ -8,10 +8,7 @@ use axum::{
 use std::str::FromStr;
 use tower_sessions::{session::Id, Session, SessionStore};
 
-use crate::AppState;
-
-/// Session key for storing username.
-pub const SESSION_USERNAME_KEY: &str = "username";
+use crate::{routes::presentation::url, AppState};
 
 /// Session key for storing user token.
 pub const SESSION_TOKEN_KEY: &str = "token";
@@ -140,7 +137,7 @@ pub async fn require_auth(
             tracing::error!("Error saving login callback path: {}", error);
         }
     }
-    Redirect::to("/login").into_response()
+    Redirect::to(&url("/login")).into_response()
 }
 
 async fn authenticated_configured_user(state: &AppState, username: &str) -> Option<String> {
@@ -154,34 +151,6 @@ async fn authenticated_configured_user(state: &AppState, username: &str) -> Opti
     }
 }
 
-/// Admin authorization middleware - requires authenticated user to be admin
-pub async fn require_admin(
-    State(state): State<AppState>,
-    session: Session,
-    request: Request,
-    next: Next,
-) -> Response {
-    // First check if authenticated
-    if let Ok(Some(token)) = session.get::<String>(SESSION_TOKEN_KEY).await {
-        match state.storage.verify_admin(&token).await {
-            Ok(true) => {
-                // User is admin, proceed
-                return next.run(request).await;
-            }
-            Ok(false) => {
-                // User authenticated but not admin
-                return (StatusCode::FORBIDDEN, "Admin access required").into_response();
-            }
-            Err(e) => {
-                tracing::error!("Error verifying admin: {}", e);
-            }
-        }
-    }
-
-    // Not authenticated or not admin
-    (StatusCode::FORBIDDEN, "Admin access required").into_response()
-}
-
 /// Check if a path should skip authentication
 /// Matches original AuthHandler's exclude logic
 fn is_public_path(path: &str) -> bool {
@@ -192,7 +161,7 @@ fn is_public_path(path: &str) -> bool {
         || path.starts_with("/img/")
         || path.starts_with("/css/")
         || path.starts_with("/js/")
-        || path.starts_with("/uploads/")
+        || matches!(path, "/favicon.ico" | "/robots.txt" | "/manifest.json")
 }
 
 /// Verify HTTP Basic Auth credentials and return the username and session token.
@@ -221,12 +190,6 @@ async fn verify_basic_auth(state: &AppState, base64_credentials: &str) -> Option
             None
         }
     }
-}
-
-/// Helper to get username from request extensions
-/// Injected by require_auth middleware
-pub fn get_username(request: &Request) -> Option<String> {
-    request.extensions().get::<String>().cloned()
 }
 
 /// Username extractor that can be used as a handler parameter

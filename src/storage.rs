@@ -1,5 +1,6 @@
 use bcrypt::{hash, verify, DEFAULT_COST};
 use sqlx::{sqlite::SqlitePool, Row};
+use std::path::Path;
 use uuid::Uuid;
 
 use crate::error::{Error, Result};
@@ -15,7 +16,6 @@ pub struct MissingItem {
 /// Stored page dimension data (from database cache)
 #[derive(Debug, Clone)]
 pub struct StoredDimension {
-    pub page_num: usize,
     pub width: u32,
     pub height: u32,
 }
@@ -64,27 +64,18 @@ fn validate_password(password: &str) -> Result<()> {
 }
 
 impl Storage {
-    /// Initialize storage and run migrations
-    pub async fn new(database_url: &str) -> Result<Self> {
-        // Create parent directory if it doesn't exist
-        if let Some(path) = database_url.strip_prefix("sqlite://") {
-            // Handle both sqlite://path and sqlite:///path (triple slash for absolute paths)
-            let path = path.trim_start_matches('/');
-            let path = if !path.starts_with('/') {
-                format!("/{}", path)
-            } else {
-                path.to_string()
-            };
-            if let Some(parent) = std::path::Path::new(&path).parent() {
-                tokio::fs::create_dir_all(parent).await?;
-            }
+    /// Open or create the database file and run migrations
+    pub async fn new(database_path: &Path) -> Result<Self> {
+        if let Some(parent) = database_path.parent() {
+            tokio::fs::create_dir_all(parent).await?;
         }
 
         // Configure connection pool for better concurrency
         use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-        use std::str::FromStr;
 
-        let options = SqliteConnectOptions::from_str(database_url)?
+        let options = SqliteConnectOptions::new()
+            .filename(database_path)
+            .create_if_missing(true)
             .busy_timeout(std::time::Duration::from_secs(30)) // Wait up to 30s for locks
             .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal) // Use WAL mode for better concurrency
             .synchronous(sqlx::sqlite::SqliteSynchronous::Normal); // Balance between safety and performance
@@ -97,6 +88,20 @@ impl Storage {
             .connect_with(options)
             .await?;
 
+        // Our migrations skip tables that exist, so they cannot add the columns
+        // that Mango's own migrations added; `sort_title` came with the last one.
+        let id_columns: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM pragma_table_info('ids')")
+                .fetch_all(&pool)
+                .await?;
+        if !id_columns.is_empty() && !id_columns.iter().any(|name| name == "sort_title") {
+            return Err(Error::Config(format!(
+                "The database {} was created by an old version of Mango. \
+                 Start it once with Mango 0.27 to upgrade it, then start Mango-Rust again.",
+                database_path.display()
+            )));
+        }
+
         // Run migrations
         sqlx::migrate!("./migrations")
             .run(&pool)
@@ -108,17 +113,13 @@ impl Storage {
             .execute(&pool)
             .await?;
 
-        let storage = Self { pool };
-
-        // Initialize admin user if no users exist (matches original behavior)
-        storage.init_admin_if_needed().await?;
-
-        Ok(storage)
+        Ok(Self { pool })
     }
 
     /// Create initial admin user with random password if no users exist
     /// Matches original Mango's init_admin macro
-    async fn init_admin_if_needed(&self) -> Result<()> {
+    /// The password is only logged, so call this only where logging is set up.
+    pub async fn init_admin_if_needed(&self) -> Result<()> {
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
             .fetch_one(&self.pool)
             .await?;
@@ -222,18 +223,13 @@ impl Storage {
 
     /// Check if user is admin by username
     /// Matches original Storage#username_is_admin
-    pub async fn username_is_admin(&self, username: &str) -> Result<bool> {
+    pub async fn is_admin(&self, username: &str) -> Result<bool> {
         let admin: Option<i32> = sqlx::query_scalar("SELECT admin FROM users WHERE username = ?")
             .bind(username)
             .fetch_optional(&self.pool)
             .await?;
 
         Ok(admin.map(|a| a == 1).unwrap_or(false))
-    }
-
-    /// Alias for username_is_admin
-    pub async fn is_admin(&self, username: &str) -> Result<bool> {
-        self.username_is_admin(username).await
     }
 
     /// Create a new user
@@ -631,8 +627,8 @@ impl Storage {
     /// Get cached dimensions for an entry
     /// Returns None if not cached (needs extraction)
     pub async fn get_dimensions(&self, entry_id: &str) -> Result<Option<Vec<StoredDimension>>> {
-        let rows: Vec<(i64, i64, i64)> = sqlx::query_as(
-            "SELECT page_num, width, height FROM dimensions WHERE entry_id = ? ORDER BY page_num",
+        let rows: Vec<(i64, i64)> = sqlx::query_as(
+            "SELECT width, height FROM dimensions WHERE entry_id = ? ORDER BY page_num",
         )
         .bind(entry_id)
         .fetch_all(&self.pool)
@@ -644,8 +640,7 @@ impl Storage {
 
         let dims = rows
             .into_iter()
-            .map(|(page_num, width, height)| StoredDimension {
-                page_num: page_num as usize,
+            .map(|(width, height)| StoredDimension {
                 width: width as u32,
                 height: height as u32,
             })
@@ -655,7 +650,8 @@ impl Storage {
     }
 
     /// Save dimensions for an entry (replaces existing)
-    /// Uses transaction to ensure atomicity
+    /// Stores nothing when the entry has been deleted: `dimensions` has no
+    /// foreign key that would refuse the rows.
     pub async fn save_dimensions(&self, entry_id: &str, dimensions: &[(u32, u32)]) -> Result<()> {
         let mut tx = self.pool.begin().await?;
 
@@ -664,6 +660,15 @@ impl Storage {
             .bind(entry_id)
             .execute(&mut *tx)
             .await?;
+
+        // The delete above took the write lock, so the entry cannot disappear
+        // between this check and the commit.
+        let entry_exists: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM ids WHERE id = ?)")
+                .bind(entry_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        let dimensions = if entry_exists { dimensions } else { &[] };
 
         // Insert new dimensions
         for (page_num, (width, height)) in dimensions.iter().enumerate() {
@@ -734,15 +739,14 @@ fn generate_random_password() -> String {
 
 #[cfg(test)]
 mod tests {
+    use sqlx::sqlite::{SqliteConnectOptions, SqlitePool};
+
     use super::Storage;
 
     #[tokio::test]
     async fn missing_titles_and_entries_are_split_and_deleted_independently() {
         let dir = tempfile::tempdir().unwrap();
-        let database_path = dir.path().join("test.db");
-        std::fs::File::create(&database_path).unwrap();
-        let database_url = format!("sqlite://{}", database_path.display());
-        let storage = Storage::new(&database_url).await.unwrap();
+        let storage = Storage::new(&dir.path().join("test.db")).await.unwrap();
 
         sqlx::query("INSERT INTO titles (id, path, signature, unavailable) VALUES (?, ?, ?, 1)")
             .bind("title-id")
@@ -819,11 +823,7 @@ mod tests {
     #[tokio::test]
     async fn deleting_missing_entries_removes_their_cached_rows_only() {
         let dir = tempfile::tempdir().unwrap();
-        let database_path = dir.path().join("test.db");
-        std::fs::File::create(&database_path).unwrap();
-        let storage = Storage::new(&format!("sqlite://{}", database_path.display()))
-            .await
-            .unwrap();
+        let storage = Storage::new(&dir.path().join("test.db")).await.unwrap();
         insert_entry_with_cached_rows(&storage, "missing-one", true).await;
         insert_entry_with_cached_rows(&storage, "missing-two", true).await;
         insert_entry_with_cached_rows(&storage, "available", false).await;
@@ -842,5 +842,69 @@ mod tests {
         assert_eq!(storage.delete_all_missing_entries().await.unwrap(), 1);
         assert_eq!(cached_row_counts(&storage, "missing-two").await, (0, 0, 0));
         assert_eq!(cached_row_counts(&storage, "available").await, (1, 1, 2));
+    }
+
+    #[tokio::test]
+    async fn dimensions_of_a_deleted_entry_are_not_stored() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::new(&dir.path().join("test.db")).await.unwrap();
+        insert_entry_with_cached_rows(&storage, "entry", true).await;
+        storage.delete_missing_entry("entry").await.unwrap();
+
+        storage.save_dimensions("entry", &[(1, 2)]).await.unwrap();
+
+        assert_eq!(cached_row_counts(&storage, "entry").await, (0, 0, 0));
+    }
+
+    #[tokio::test]
+    async fn databases_older_than_the_last_mango_migration_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mango.db");
+        let mango = SqlitePool::connect_with(
+            SqliteConnectOptions::new()
+                .filename(&path)
+                .create_if_missing(true),
+        )
+        .await
+        .unwrap();
+        // Mango's schema after its migration 11.
+        sqlx::raw_sql(
+            "CREATE TABLE users (username TEXT NOT NULL, password TEXT NOT NULL, token TEXT, admin INTEGER NOT NULL);
+             CREATE TABLE ids (path TEXT NOT NULL, id TEXT NOT NULL, signature TEXT, unavailable INTEGER NOT NULL DEFAULT 0);
+             CREATE TABLE titles (id TEXT NOT NULL, path TEXT NOT NULL, signature TEXT, unavailable INTEGER NOT NULL DEFAULT 0);
+             CREATE UNIQUE INDEX id_idx ON ids (id);
+             CREATE UNIQUE INDEX titles_id_idx ON titles (id);
+             INSERT INTO users VALUES ('reader', 'hash', NULL, 0);
+             INSERT INTO titles VALUES ('title', 'Series', 'signature', 1);",
+        )
+        .execute(&mango)
+        .await
+        .unwrap();
+
+        let error = Storage::new(&path).await.err().unwrap().to_string();
+        assert!(error.contains("Mango 0.27"), "{error}");
+        let tables: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'")
+                .fetch_one(&mango)
+                .await
+                .unwrap();
+        assert_eq!(tables, 3);
+
+        // Mango's last migration.
+        sqlx::raw_sql(
+            "ALTER TABLE ids ADD COLUMN sort_title TEXT;
+             ALTER TABLE titles ADD COLUMN sort_title TEXT;",
+        )
+        .execute(&mango)
+        .await
+        .unwrap();
+        mango.close().await;
+
+        let storage = Storage::new(&path).await.unwrap();
+        assert_eq!(
+            storage.list_users().await.unwrap(),
+            [("reader".to_string(), false)]
+        );
+        assert_eq!(storage.get_missing_titles().await.unwrap()[0].id, "title");
     }
 }

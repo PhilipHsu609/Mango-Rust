@@ -7,19 +7,19 @@
   <meta name="description" content="Mango - Manga Server and Web Reader">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   {% include "partials/theme.html" %}
-  <link rel="stylesheet" href="/static/dist/css/app.css?v=4">
-  <link rel="icon" href="/static/favicon.ico">
-  <link rel="apple-touch-icon" href="/static/img/icons/apple-touch-icon.png">
-  <link rel="manifest" href="/static/manifest.json">
-  <script defer src="/static/js/password.js"></script>
+  <link rel="stylesheet" href="{{ crate::base_url() }}static/dist/css/app.css?v=4">
+  <link rel="icon" href="{{ crate::base_url() }}static/favicon.ico">
+  <link rel="apple-touch-icon" href="{{ crate::base_url() }}static/img/icons/apple-touch-icon.png">
+  <link rel="manifest" href="{{ crate::base_url() }}static/manifest.json">
+  <script defer src="{{ crate::base_url() }}static/js/password.js?v=2"></script>
 </head>
 
 <body class="min-h-dvh bg-base-100 text-base-content">
   <main class="mx-auto max-w-sm px-4 pt-[max(12dvh,1.5rem)] pb-safe">
-    <img src="/static/img/icons/icon.png" alt="" width="80" height="80" class="mx-auto mb-2 size-20">
+    <img src="{{ crate::base_url() }}static/img/icons/icon.png" alt="" width="80" height="80" class="mx-auto mb-2 size-20">
     <h1 class="mb-6 text-center text-2xl font-bold">Log in to Mango</h1>
     <p id="login-failed" role="alert" hidden class="alert alert-error alert-soft mb-4">Wrong username or password.</p>
-    <form action="/login" method="post">
+    <form action="{{ crate::base_url() }}login" method="post">
       <label for="username" class="mb-1 block">Username</label>
       <input id="username" name="username" type="text" required autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" class="input input-lg mb-4 w-full text-base">
       <label for="current-password" class="mb-1 block">Password</label>

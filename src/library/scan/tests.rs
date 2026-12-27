@@ -1,7 +1,226 @@
 use super::{scan, Library};
 use crate::library::storage::StorageReport;
 use crate::library::test_support::scan_config;
+use crate::{Config, Storage};
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
+
+async fn rescan(
+    config: &Config,
+    storage: &Storage,
+    previous: Option<Arc<Library>>,
+) -> Arc<Library> {
+    let mut library = Library::new(config.library_path.clone(), storage.clone(), config);
+    scan(&mut library, previous, None).await.unwrap();
+    Arc::new(library)
+}
+
+/// IDs by relative path of all titles and entries, after checking that they are
+/// unique and that the available database rows are exactly these.
+async fn checked_ids(library: &Library) -> BTreeMap<String, String> {
+    let relative = |path: &std::path::Path| {
+        let path = path.strip_prefix(&library.path).unwrap();
+        path.to_str().unwrap().to_string()
+    };
+    let titles = library.all_titles();
+    let title_ids: BTreeMap<_, _> = titles
+        .iter()
+        .map(|title| (relative(&title.path), title.id.clone()))
+        .collect();
+    let entry_ids: BTreeMap<_, _> = titles
+        .iter()
+        .flat_map(|title| &title.entries)
+        .map(|entry| (relative(&entry.path), entry.id.clone()))
+        .collect();
+    for (table, ids) in [("titles", &title_ids), ("ids", &entry_ids)] {
+        assert_eq!(ids.values().collect::<HashSet<_>>().len(), ids.len());
+        let query = format!("SELECT path, id FROM {table} WHERE unavailable = 0");
+        let rows: Vec<(String, String)> = sqlx::query_as(&query)
+            .fetch_all(library.storage.pool())
+            .await
+            .unwrap();
+        assert_eq!(&rows.into_iter().collect::<BTreeMap<_, _>>(), ids);
+    }
+    title_ids.into_iter().chain(entry_ids).collect()
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn chained_entry_renames_never_share_an_id() {
+    let (_temp, config, storage) = scan_config(false).await;
+    let series = config.library_path.join("Series");
+    std::fs::create_dir(&series).unwrap();
+    for number in 1..=8 {
+        std::fs::write(series.join(format!("Ch {number}.cbz")), b"archive").unwrap();
+    }
+    let first = rescan(&config, &storage, None).await;
+    let before = checked_ids(&first).await;
+    for number in (1..=8).rev() {
+        let name = |number| series.join(format!("Ch {number}.cbz"));
+        std::fs::rename(name(number), name(number + 1)).unwrap();
+    }
+    let second = rescan(&config, &storage, Some(first)).await;
+    let after = checked_ids(&second).await;
+    assert_eq!(after.len(), 1 + 8);
+    for number in 2..=8 {
+        let path = format!("Series/Ch {number}.cbz");
+        assert_eq!(after[&path], before[&path]);
+    }
+    assert!(!before.values().any(|id| *id == after["Series/Ch 9.cbz"]));
+
+    // The missing "Ch 1" row still has the signature of the present "Ch 2".
+    std::fs::rename(series.join("Ch 2.cbz"), series.join("Ch 20.cbz")).unwrap();
+    let third = rescan(&config, &storage, Some(second)).await;
+    assert_eq!(
+        checked_ids(&third).await["Series/Ch 20.cbz"],
+        after["Series/Ch 2.cbz"]
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn chained_title_renames_keep_every_title() {
+    let (_temp, config, storage) = scan_config(false).await;
+    let title = |number| config.library_path.join(format!("Title {number:02}"));
+    for number in 1..=30 {
+        std::fs::create_dir(title(number)).unwrap();
+        std::fs::write(title(number).join("1.cbz"), b"archive").unwrap();
+    }
+    let first = rescan(&config, &storage, None).await;
+    let before = checked_ids(&first).await;
+    // The titles below 10 stay unchanged and are reused from the first scan.
+    for number in (10..=30).rev() {
+        std::fs::rename(title(number), title(number + 1)).unwrap();
+    }
+    let second = rescan(&config, &storage, Some(first)).await;
+    assert_eq!(second.get_titles().len(), 30);
+    let after = checked_ids(&second).await;
+    assert_eq!(after.len(), 60);
+    for number in (1..=9).chain(11..=30) {
+        for path in [
+            format!("Title {number:02}"),
+            format!("Title {number:02}/1.cbz"),
+        ] {
+            assert_eq!(after[&path], before[&path]);
+        }
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn hard_links_get_their_own_ids() {
+    let (_temp, config, storage) = scan_config(false).await;
+    let series = config.library_path.join("Series");
+    let other = config.library_path.join("Other");
+    std::fs::create_dir(&series).unwrap();
+    std::fs::create_dir(&other).unwrap();
+    std::fs::write(series.join("5.cbz"), b"archive").unwrap();
+    let first = rescan(&config, &storage, None).await;
+    let original = checked_ids(&first).await["Series/5.cbz"].clone();
+
+    let links = [
+        series.join("1.cbz"),
+        series.join("9.cbz"),
+        other.join("5.cbz"),
+    ];
+    for link in &links {
+        std::fs::hard_link(series.join("5.cbz"), link).unwrap();
+    }
+    let second = rescan(&config, &storage, Some(first)).await;
+    let linked = checked_ids(&second).await;
+    assert_eq!(linked.len(), 2 + 4);
+    assert_eq!(linked["Series/5.cbz"], original);
+
+    // Two links appear while the known one goes: only one can be the renamed file.
+    for path in links {
+        std::fs::remove_file(path).unwrap();
+    }
+    let third = rescan(&config, &storage, Some(second)).await;
+    std::fs::hard_link(series.join("5.cbz"), series.join("6.cbz")).unwrap();
+    std::fs::rename(series.join("5.cbz"), series.join("7.cbz")).unwrap();
+    let fourth = rescan(&config, &storage, Some(third)).await;
+    let ids = checked_ids(&fourth).await;
+    let owners = ids.values().filter(|id| **id == original).count();
+    assert_eq!((ids.len(), owners), (1 + 2, 1));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn plain_renames_and_moves_keep_ids() {
+    let (_temp, config, storage) = scan_config(false).await;
+    let root = &config.library_path;
+    for path in ["A/1.cbz", "A/2.cbz", "B/1.cbz", "C/1.cbz"] {
+        std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+        std::fs::write(root.join(path), b"archive").unwrap();
+    }
+    let first = rescan(&config, &storage, None).await;
+    let before = checked_ids(&first).await;
+    std::fs::rename(root.join("A/2.cbz"), root.join("B/3.cbz")).unwrap();
+    std::fs::rename(root.join("C"), root.join("D")).unwrap();
+    let second = rescan(&config, &storage, Some(first)).await;
+    let after = checked_ids(&second).await;
+    for (old, new) in [
+        ("A", "A"),
+        ("A/1.cbz", "A/1.cbz"),
+        ("A/2.cbz", "B/3.cbz"),
+        ("B", "B"),
+        ("B/1.cbz", "B/1.cbz"),
+        ("C", "D"),
+        ("C/1.cbz", "D/1.cbz"),
+    ] {
+        assert_eq!(before[old], after[new], "{old} -> {new}");
+    }
+}
+
+#[tokio::test]
+async fn changed_entries_lose_their_stored_page_sizes() {
+    let (_temp, config, storage) = scan_config(false).await;
+    let series = config.library_path.join("Series");
+    for chapter in ["Changed", "Same"] {
+        std::fs::create_dir_all(series.join(chapter)).unwrap();
+        std::fs::write(series.join(chapter).join("1.png"), b"page").unwrap();
+    }
+    let first = rescan(&config, &storage, None).await;
+    let ids = checked_ids(&first).await;
+    let (changed, same) = (&ids["Series/Changed"], &ids["Series/Same"]);
+    for id in [changed, same] {
+        storage.save_dimensions(id, &[(10, 20)]).await.unwrap();
+        sqlx::query("INSERT INTO thumbnails VALUES (?, x'00', 't.jpg', 'image/jpeg', 1)")
+            .bind(id)
+            .execute(storage.pool())
+            .await
+            .unwrap();
+    }
+
+    std::fs::write(series.join("Changed/1.png"), b"another page").unwrap();
+    let second = rescan(&config, &storage, Some(first)).await;
+    assert_eq!(checked_ids(&second).await, ids);
+    assert!(storage.get_dimensions(changed).await.unwrap().is_none());
+    assert!(storage.get_dimensions(same).await.unwrap().is_some());
+    assert_eq!(storage.thumbnail_ids().await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn readable_archives_without_pages_are_hidden() {
+    let (_temp, config, storage) = scan_config(false).await;
+    let mut empty_zip = vec![0; 22];
+    empty_zip[..4].copy_from_slice(b"PK\x05\x06");
+    for (path, data) in [
+        ("Series/Empty.cbz", empty_zip.as_slice()),
+        ("Series/Broken.cbz", b"not an archive"),
+        ("Only empty/Empty.cbz", empty_zip.as_slice()),
+    ] {
+        let path = config.library_path.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, data).unwrap();
+    }
+    let library = rescan(&config, &storage, None).await;
+    let ids = checked_ids(&library).await;
+    assert_eq!(
+        ids.keys().collect::<Vec<_>>(),
+        ["Series", "Series/Broken.cbz"]
+    );
+}
 
 #[tokio::test]
 async fn rescan_detects_changes_and_preserves_ids() {
@@ -358,10 +577,8 @@ async fn cache_startup_reports_historical_sizes_without_a_fabricated_timestamp()
     std::fs::write(config.library_path.join("Series/1.cbz"), b"archive").unwrap();
     let mut library = Library::new(config.library_path.clone(), storage.clone(), &config);
     scan(&mut library, None, None).await.unwrap();
-    let cache = library.cache().lock().await.file_manager();
-    cache.save(&library).await.unwrap();
+    library.cache().file_manager().save(&library).await.unwrap();
     config.cache_enabled = true;
-    config.cache_size_mbs = 4;
     let mut loaded = Library::new(config.library_path.clone(), storage, &config);
     assert!(loaded.try_load_from_cache().await.unwrap());
     let report = loaded.storage_report().unwrap();
@@ -399,10 +616,8 @@ async fn unreadable_root_regions_do_not_produce_complete_smaller_reports() {
 
     // Cached partial coverage must stay partial after restart, even though its
     // omitted title is absent from the serialized catalog.
-    let cache = library.cache().lock().await.file_manager();
-    cache.save(&library).await.unwrap();
+    library.cache().file_manager().save(&library).await.unwrap();
     config.cache_enabled = true;
-    config.cache_size_mbs = 4;
     let mut loaded = Library::new(config.library_path.clone(), storage.clone(), &config);
     assert!(loaded.try_load_from_cache().await.unwrap());
     assert!(!loaded.storage_report().unwrap().complete);

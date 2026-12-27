@@ -1,4 +1,5 @@
 (() => {
+	const { base } = document.documentElement.dataset;
 	const root = document.body;
 	const { title: tid, entry: eid } = root.dataset;
 	const total = Number(root.dataset.pages);
@@ -8,7 +9,7 @@
 	const single = $('single');
 	const controls = $('controls');
 	const strip = $('strip');
-	const pageUrl = number => `/api/page/${tid}/${eid}/${number}`;
+	const pageUrl = number => `${base}api/page/${tid}/${eid}/${number}`;
 
 	// Preferences keep the keys and values used before the redesign.
 	const stored = (key, fallback) => localStorage.getItem(key) ?? fallback;
@@ -40,7 +41,7 @@
 		if (!exact && !longPages && current !== 1 && current !== total && Math.abs(current - savedPage) < 5) return;
 		const previous = savedPage;
 		savedPage = current;
-		saving = fetch(`/api/progress/${tid}/${current}?eid=${encodeURIComponent(eid)}`, { method: 'PUT', keepalive: true })
+		saving = fetch(`${base}api/progress/${tid}/${current}?eid=${encodeURIComponent(eid)}`, { method: 'PUT', keepalive: true })
 			.then(response => response.json())
 			.then(data => {
 				if (!data.success) throw new Error(data.error);
@@ -61,7 +62,7 @@
 		// Wait for scrolling to pause: browsers limit how often the URL may change.
 		clearTimeout(settling);
 		settling = setTimeout(() => {
-			history.replaceState(history.state, '', `/reader/${tid}/${eid}/${current}`);
+			history.replaceState(history.state, '', `${base}reader/${tid}/${eid}/${current}`);
 			save(false);
 		}, 300);
 	};
@@ -83,9 +84,9 @@
 	// the reader replace each other in the history, so one step back is enough.
 	const FROM_KEY = 'reader-opened-from-app';
 	const referrer = document.referrer && new URL(document.referrer);
-	if (!referrer || referrer.origin !== location.origin || referrer.pathname === '/login') {
+	if (!referrer || !referrer.href.startsWith(location.origin + base) || referrer.pathname === `${base}login`) {
 		sessionStorage.removeItem(FROM_KEY);
-	} else if (!referrer.pathname.startsWith('/reader/')) {
+	} else if (!referrer.pathname.startsWith(`${base}reader/`)) {
 		sessionStorage.setItem(FROM_KEY, 'true');
 	}
 
@@ -95,7 +96,7 @@
 	};
 	const exit = async () => {
 		await saved();
-		if (sessionStorage.getItem(FROM_KEY)) history.back();
+		if (sessionStorage.getItem(FROM_KEY) && canGoBack()) history.back();
 		else location.replace(root.dataset.exitUrl);
 	};
 
@@ -385,7 +386,7 @@
 	const start = async () => {
 		$('load-error').hidden = true;
 		try {
-			const response = await fetch(`/api/dimensions/${tid}/${eid}`);
+			const response = await fetch(`${base}api/dimensions/${tid}/${eid}`);
 			const data = await response.json();
 			if (!data.success) throw new Error(data.error);
 			const { dimensions } = data;

@@ -1,5 +1,5 @@
 use super::{
-    compare_title_keys, sort_entries, EntryOrdering, SortMethod, SortOptions, TitleNameOrder,
+    compare_numerically, compare_title_keys, sort_entries, EntryOrdering, SortMethod, SortOptions,
     TitleSortKey,
 };
 use crate::library::{Entry, TitleInfo};
@@ -62,7 +62,7 @@ fn reader_clamps_progress_while_book_retains_raw_percentage() {
 }
 
 #[test]
-fn automatic_catalog_order_detects_fractional_chapters_not_natural_numbers() {
+fn automatic_order_detects_fractional_chapters_in_every_consumer() {
     let a = entry("Chapter 1.10", 0);
     let b = entry("Chapter 1.2", 0);
     let info = TitleInfo::default();
@@ -70,17 +70,48 @@ fn automatic_catalog_order_detects_fractional_chapters_not_natural_numbers() {
         method: SortMethod::Auto,
         ascending: true,
     };
-    let mut items = [(&a, a.title.as_str()), (&b, b.title.as_str())];
-    sort_entries(&mut items, &info, "reader", options, EntryOrdering::Catalog);
-    assert_eq!(
-        items.map(|(entry, _)| entry.id.as_str()),
-        ["Chapter 1.10", "Chapter 1.2"]
-    );
-    sort_entries(&mut items, &info, "reader", options, EntryOrdering::Book);
-    assert_eq!(
-        items.map(|(entry, _)| entry.id.as_str()),
-        ["Chapter 1.2", "Chapter 1.10"]
-    );
+    for profile in [
+        EntryOrdering::Catalog,
+        EntryOrdering::Book,
+        EntryOrdering::Reader,
+        EntryOrdering::Continuation,
+    ] {
+        let mut items = [(&b, b.title.as_str()), (&a, a.title.as_str())];
+        sort_entries(&mut items, &info, "reader", options, profile);
+        assert_eq!(
+            items.map(|(entry, _)| entry.id.as_str()),
+            ["Chapter 1.10", "Chapter 1.2"]
+        );
+    }
+}
+
+#[test]
+fn numeric_order_matches_mango_util_spec() {
+    let cases: [&[&str]; 4] = [
+        &["001.jpg", "002.png", "010.jpg"],
+        &["0.png", "1.jpg", "10.jpg", "0100.jpg"],
+        &[
+            "2", "12", "200000", "1000000", "a", "a12", "b2", "text2", "text2a", "text2a2",
+            "text2a12", "text2ab", "text12", "text12a",
+        ],
+        &[
+            "14410155591588.jpg",
+            "21410155591588.png",
+            "104410155591588.jpg",
+        ],
+    ];
+    for expected in cases {
+        let mut names = expected.to_vec();
+        names.reverse();
+        names.sort_by(|left, right| compare_numerically(left, right));
+        assert_eq!(names, expected);
+    }
+}
+
+#[test]
+fn automatic_order_ignores_keywords_in_less_than_half_of_the_names() {
+    // "Extra" is in one name of three. Ranking by it would put "Extra 5" first.
+    assert_automatic_catalog_order(&["Extra 5", "C", "B"], &["B", "C", "Extra 5"]);
 }
 
 #[test]
@@ -113,7 +144,6 @@ fn numeric_title_order_matches_mango_integer_and_token_rules() {
                     method: SortMethod::Name,
                     ascending,
                 },
-                TitleNameOrder::Numeric,
             );
             assert_eq!(
                 actual,

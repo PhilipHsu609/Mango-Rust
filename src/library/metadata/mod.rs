@@ -206,10 +206,7 @@ impl MetadataStore {
         ascending: Option<&str>,
     ) -> Result<(String, bool)> {
         if let Some(method) = method {
-            let ascending = ascending
-                .and_then(|value| value.parse::<i32>().ok())
-                .map(|value| value != 0)
-                .unwrap_or(true);
+            let ascending = super::ordering::parse_ascending(ascending);
             self.update(path, |info| info.set_sort_by(username, method, ascending))
                 .await?;
             return Ok((method.to_string(), ascending));

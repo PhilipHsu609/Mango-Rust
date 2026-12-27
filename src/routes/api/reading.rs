@@ -6,6 +6,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use super::{
+    api_failure,
     catalog::{
         mango_entry_response, mango_title_response, mango_title_summary, title_parent_summaries,
         MangoEntry, MangoTitleResponse, MangoTitleSummary, TitleResponseOptions,
@@ -40,11 +41,7 @@ pub async fn continue_reading(
                 }
                 Ok(None) => {}
                 Err(error) => {
-                    return Json(serde_json::json!({
-                        "success": false,
-                        "error": error.to_string()
-                    }))
-                    .into_response();
+                    return api_failure(error.to_string()).into_response();
                 }
             }
         }
@@ -60,11 +57,7 @@ pub async fn continue_reading(
                 match mango_entry_response(&state, title, entry, &info, None, false).await {
                     Ok(entry) => entry,
                     Err(error) => {
-                        return Json(serde_json::json!({
-                            "success": false,
-                            "error": error.to_string()
-                        }))
-                        .into_response();
+                        return api_failure(error.to_string()).into_response();
                     }
                 };
             entries_with_progress.push((last_read, entry_json, percentage));
@@ -130,11 +123,7 @@ pub async fn start_reading(
         {
             Ok(title) => titles.push(title),
             Err(error) => {
-                return Json(serde_json::json!({
-                    "success": false,
-                    "error": error.to_string()
-                }))
-                .into_response();
+                return api_failure(error.to_string()).into_response();
             }
         }
     }
@@ -183,29 +172,18 @@ pub async fn recently_added(
     let mut items = Vec::new();
     for group in group_recent_entries(entries_with_dates, RECENT_ITEMS_LIMIT) {
         let Some(title) = lib.get_title(&group.title_id) else {
-            return Json(serde_json::json!({
-                "success": false,
-                "error": format!("Title not found: {}", group.title_id)
-            }))
-            .into_response();
+            return api_failure(format!("Title not found: {}", group.title_id)).into_response();
         };
         let info = cache.cached(&title.path).unwrap_or_default();
         let item = if group.grouped_count == 1 {
             let Some(entry) = lib.get_entry(&title.id, &group.item.entry_id) else {
-                return Json(serde_json::json!({
-                    "success": false,
-                    "error": format!("Entry not found: {}", group.item.entry_id)
-                }))
-                .into_response();
+                return api_failure(format!("Entry not found: {}", group.item.entry_id))
+                    .into_response();
             };
             match mango_entry_response(&state, title, entry, &info, None, false).await {
                 Ok(entry) => RecentItem::Entry(entry),
                 Err(error) => {
-                    return Json(serde_json::json!({
-                        "success": false,
-                        "error": error.to_string()
-                    }))
-                    .into_response();
+                    return api_failure(error.to_string()).into_response();
                 }
             }
         } else {
@@ -220,11 +198,7 @@ pub async fn recently_added(
             {
                 Ok(title) => RecentItem::Title(title),
                 Err(error) => {
-                    return Json(serde_json::json!({
-                        "success": false,
-                        "error": error.to_string()
-                    }))
-                    .into_response();
+                    return api_failure(error.to_string()).into_response();
                 }
             }
         };
@@ -287,43 +261,28 @@ pub async fn update_progress(
 ) -> Json<serde_json::Value> {
     let lib = state.library.load();
     let Some(title) = lib.get_title(&title_id) else {
-        return Json(serde_json::json!({
-            "success": false,
-            "error": "Nil assertion failed"
-        }));
+        return api_failure("Nil assertion failed".to_string());
     };
     let page = match page.parse::<i32>() {
         Ok(page) => page,
         Err(_) => {
-            return Json(serde_json::json!({
-                "success": false,
-                "error": format!("Invalid Int32: {page}")
-            }));
+            return api_failure(format!("Invalid Int32: {page}"));
         }
     };
 
     if let Some(entry_id) = query.eid {
         let Some(entry) = lib.get_entry(&title_id, &entry_id) else {
-            return Json(serde_json::json!({
-                "success": false,
-                "error": "Nil assertion failed"
-            }));
+            return api_failure("Nil assertion failed".to_string());
         };
         if page < 0 || page > entry.pages as i32 {
-            return Json(serde_json::json!({
-                "success": false,
-                "error": "incorrect page value"
-            }));
+            return api_failure("incorrect page value".to_string());
         }
         if let Err(error) = lib
             .metadata()
             .save_progress(&title.path, &username, &entry.title, page)
             .await
         {
-            return Json(serde_json::json!({
-                "success": false,
-                "error": error.to_string()
-            }));
+            return api_failure(error.to_string());
         }
     } else {
         let result = if page == 0 {
@@ -332,14 +291,10 @@ pub async fn update_progress(
             lib.metadata().read_all(title, &username).await
         };
         if let Err(error) = result {
-            return Json(serde_json::json!({
-                "success": false,
-                "error": error.to_string()
-            }));
+            return api_failure(error.to_string());
         }
     }
 
-    lib.invalidate_cache_for_progress(&username).await;
     Json(serde_json::json!({ "success": true }))
 }
 
@@ -360,26 +315,17 @@ pub async fn bulk_progress(
     let Json(request) = match request {
         Ok(request) => request,
         Err(error) => {
-            return Ok(Json(serde_json::json!({
-                "success": false,
-                "error": error.body_text()
-            })));
+            return Ok(api_failure(error.body_text()));
         }
     };
     let lib = state.library.load();
 
     let Some(title) = lib.get_title(&title_id) else {
-        return Ok(Json(serde_json::json!({
-            "success": false,
-            "error": "Nil assertion failed"
-        })));
+        return Ok(api_failure("Nil assertion failed".to_string()));
     };
 
     if action != "read" && action != "unread" {
-        return Ok(Json(serde_json::json!({
-            "success": false,
-            "error": format!("Unknow action {}", action)
-        })));
+        return Ok(api_failure(format!("Unknow action {}", action)));
     }
 
     let updates: Vec<(String, i32)> = request
@@ -401,13 +347,8 @@ pub async fn bulk_progress(
         .save_bulk_progress(&title.path, &username, &updates)
         .await
     {
-        return Ok(Json(serde_json::json!({
-            "success": false,
-            "error": error.to_string()
-        })));
+        return Ok(api_failure(error.to_string()));
     }
-
-    lib.invalidate_cache_for_progress(&username).await;
 
     tracing::info!(
         "Bulk progress update: {} entries marked as {} for title {}",

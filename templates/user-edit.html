@@ -6,11 +6,11 @@
 {% block content %}
 <div class="mx-auto max-w-2xl px-3 pt-safe md:px-6">
   <div class="flex items-center gap-1 py-3">
-    <a href="/admin/user" data-back aria-label="Back" class="btn btn-ghost -ml-2 size-11 p-0">{% call icon::back() %}</a>
+    <a href="{{ crate::base_url() }}admin/user" data-back aria-label="Back" class="btn btn-ghost -ml-2 size-11 p-0">{% call icon::back() %}</a>
     <h1 class="min-w-0 flex-1 text-xl leading-tight font-bold wrap-anywhere">{% if new_user %}New user{% else %}Edit user{% endif %}</h1>
   </div>
   {% if !error.is_empty() %}<p role="alert" class="alert alert-error alert-soft mb-4">{{ error }}</p>{% endif %}
-  <form action="/admin/user/edit{% if !new_user %}/{{ edit_username|urlencode_strict }}{% endif %}" method="post">
+  <form action="{{ crate::base_url() }}admin/user/edit{% if !new_user %}/{{ edit_username|urlencode_strict }}{% endif %}" method="post">
     <label for="username" class="mb-1 block">Username</label>
     <input id="username" name="username" type="text" value="{{ edit_username }}" required minlength="3" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" class="input input-lg mb-4 w-full text-base">
     <label for="new-password" class="mb-1 block">{% if new_user %}Password{% else %}New password{% endif %}</label>
@@ -30,5 +30,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script defer src="/static/js/password.js"></script>
+<script defer src="{{ crate::base_url() }}static/js/password.js?v=2"></script>
 {% endblock %}

@@ -13,9 +13,9 @@ use serde_json::json;
 use tower_sessions::Session;
 
 use crate::{
-    auth::{SESSION_CALLBACK_KEY, SESSION_TOKEN_KEY, SESSION_USERNAME_KEY},
+    auth::{SESSION_CALLBACK_KEY, SESSION_TOKEN_KEY},
     error::{Error, Result},
-    routes::presentation::render_error,
+    routes::presentation::{render_error, url},
     AppState,
 };
 
@@ -44,7 +44,7 @@ pub async fn post_login(
 ) -> Result<impl IntoResponse> {
     let Form(form) = match form {
         Ok(form) => form,
-        Err(_) => return Ok(Redirect::to("/login").into_response()),
+        Err(_) => return Ok(Redirect::to(&url("/login")).into_response()),
     };
 
     match state
@@ -57,10 +57,6 @@ pub async fn post_login(
                 .insert(SESSION_TOKEN_KEY, token)
                 .await
                 .map_err(|e| Error::Internal(format!("Failed to save session: {}", e)))?;
-            session
-                .insert(SESSION_USERNAME_KEY, form.username.clone())
-                .await
-                .map_err(|e| Error::Internal(format!("Failed to save session: {}", e)))?;
 
             let callback = session
                 .remove::<String>(SESSION_CALLBACK_KEY)
@@ -70,11 +66,11 @@ pub async fn post_login(
                 .filter(|path| path.starts_with('/') && !path.starts_with("//"))
                 .unwrap_or_else(|| "/".to_owned());
             tracing::info!("User {} logged in successfully", form.username);
-            Ok(Redirect::to(&destination).into_response())
+            Ok(Redirect::to(&url(&destination)).into_response())
         }
         None => {
             tracing::warn!("Failed login attempt for username: {}", form.username);
-            Ok(Redirect::to("/login").into_response())
+            Ok(Redirect::to(&url("/login")).into_response())
         }
     }
 }
@@ -134,7 +130,7 @@ pub async fn api_login(
         )
             .into_response();
     }
-    let is_admin = match state.storage.username_is_admin(&form.username).await {
+    let is_admin = match state.storage.is_admin(&form.username).await {
         Ok(is_admin) => is_admin,
         Err(error) => {
             return (
@@ -168,5 +164,5 @@ pub async fn logout(session: Session) -> Redirect {
     // Clear session
     let _ = session.flush().await;
     tracing::info!("User logged out");
-    Redirect::to("/login")
+    Redirect::to(&url("/login"))
 }

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="catppuccin-dark">
+<html lang="en" data-base="{{ crate::base_url() }}" data-theme="catppuccin-dark">
 
 <head>
   <meta charset="utf-8">
@@ -10,15 +10,15 @@
     // Always dark, in the chosen colors.
     document.documentElement.dataset.theme = `${localStorage.getItem('palette') ?? 'catppuccin'}-dark`;
   </script>
-  <link rel="stylesheet" href="/static/dist/css/app.css?v=4">
-  <link rel="icon" href="/static/favicon.ico">
-  <link rel="apple-touch-icon" href="/static/img/icons/apple-touch-icon.png">
-  <link rel="manifest" href="/static/manifest.json">
+  <link rel="stylesheet" href="{{ crate::base_url() }}static/dist/css/app.css?v=4">
+  <link rel="icon" href="{{ crate::base_url() }}static/favicon.ico">
+  <link rel="apple-touch-icon" href="{{ crate::base_url() }}static/img/icons/apple-touch-icon.png">
+  <link rel="manifest" href="{{ crate::base_url() }}static/manifest.json">
 </head>
 
 <body class="min-h-dvh bg-black text-base-content" data-title="{{ title_id }}" data-entry="{{ entry_id }}" data-page="{{ current_page }}" data-pages="{{ entry.pages }}" data-progress="{{ entry.progress }}" data-finished="{{ entry.finished() }}" data-exit-url="{{ exit_url }}">
   <main class="mx-auto max-w-4xl">
-    <img id="first-page" src="/api/page/{{ title_id }}/{{ entry_id }}/{{ current_page }}" alt="Page {{ current_page }}" fetchpriority="high" class="w-full">
+    <img id="first-page" src="{{ crate::base_url() }}api/page/{{ title_id }}/{{ entry_id }}/{{ current_page }}" alt="Page {{ current_page }}" fetchpriority="high" class="w-full">
     <div id="load-error" hidden class="fixed inset-x-0 bottom-0 z-30 mx-auto max-w-4xl bg-base-100/95 px-safe pt-3 pb-safe">
       <div role="alert" class="alert alert-error mb-3">The pages of this entry could not be loaded.</div>
       <div class="flex gap-3">
@@ -76,7 +76,7 @@
         <ul>
           {% for item in entries %}
           <li>
-            <a href="/reader/{{ item.title_id }}/{{ item.id }}" data-switch {% if item.id == entry.id %}aria-current="page"{% endif %} class="flex items-center gap-3 rounded-lg p-2 aria-[current]:bg-base-300">
+            <a href="{{ crate::base_url() }}reader/{{ item.title_id }}/{{ item.id }}" data-switch {% if item.id == entry.id %}aria-current="page"{% endif %} class="flex items-center gap-3 rounded-lg p-2 aria-[current]:bg-base-300">
               <img src="{{ item.cover_url }}" alt="" loading="lazy" class="h-16 w-11 shrink-0 rounded bg-base-300 object-cover">
               <span class="min-w-0">
                 <span class="line-clamp-2 leading-snug">{{ item.name }}</span>
@@ -140,8 +140,8 @@
     {% include "partials/sheet-backdrop.html" %}
   </dialog>
 
-  <script src="/static/js/sheet.js?v=2"></script>
-  <script src="/static/js/reader.js?v=4"></script>
+  <script src="{{ crate::base_url() }}static/js/sheet.js?v=3"></script>
+  <script src="{{ crate::base_url() }}static/js/reader.js?v=5"></script>
 </body>
 
 </html>

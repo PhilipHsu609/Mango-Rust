@@ -5,6 +5,8 @@ mod tests;
 
 use std::cmp::Ordering;
 
+pub(super) use chapter::{compare_numerically, ChapterSorter};
+
 use super::{metadata::TitleInfo, Entry, Title};
 
 #[derive(Clone, Copy)]
@@ -13,20 +15,14 @@ pub struct SortOptions {
     pub ascending: bool,
 }
 
-/// Existing consumers deliberately use different automatic orders and progress
-/// precision. Profiles make those contracts explicit rather than conflating them.
+/// Existing consumers deliberately use different progress precision and date
+/// fallbacks. Profiles make those contracts explicit rather than conflating them.
 #[derive(Clone, Copy)]
 pub enum EntryOrdering {
     Catalog,
     Book,
     Reader,
     Continuation,
-}
-
-#[derive(Clone, Copy)]
-pub enum TitleNameOrder {
-    Natural,
-    Numeric,
 }
 
 pub struct TitleSortKey<'a> {
@@ -39,12 +35,8 @@ pub fn compare_title_keys(
     left: TitleSortKey<'_>,
     right: TitleSortKey<'_>,
     options: SortOptions,
-    names: TitleNameOrder,
 ) -> Ordering {
-    let by_name = || match names {
-        TitleNameOrder::Natural => natord::compare(left.name, right.name),
-        TitleNameOrder::Numeric => chapter::compare_numerically(left.name, right.name),
-    };
+    let by_name = || compare_numerically(left.name, right.name);
     let order = match options.method {
         SortMethod::TimeModified => left.mtime.cmp(&right.mtime).then_with(by_name),
         SortMethod::Progress => left.progress.total_cmp(&right.progress).then_with(by_name),
@@ -66,24 +58,12 @@ pub fn sort_entries<N: AsRef<str>>(
     options: SortOptions,
     profile: EntryOrdering,
 ) {
-    let numeric = matches!(
-        profile,
-        EntryOrdering::Catalog | EntryOrdering::Continuation
-    );
-    let chapter_sorter = if numeric && matches!(options.method, SortMethod::Auto) {
+    let chapter_sorter = matches!(options.method, SortMethod::Auto).then(|| {
         let names: Vec<_> = items.iter().map(|(_, name)| name.as_ref()).collect();
-        Some(chapter::ChapterSorter::new(&names))
-    } else {
-        None
-    };
+        ChapterSorter::new(&names)
+    });
     items.sort_by(|(left, left_name), (right, right_name)| {
-        let by_name = || {
-            if numeric {
-                chapter::compare_numerically(left_name.as_ref(), right_name.as_ref())
-            } else {
-                natord::compare(left_name.as_ref(), right_name.as_ref())
-            }
-        };
+        let by_name = || compare_numerically(left_name.as_ref(), right_name.as_ref());
         match options.method {
             SortMethod::Name => by_name(),
             SortMethod::Auto => match &chapter_sorter {
@@ -144,21 +124,26 @@ pub fn sort_entries<N: AsRef<str>>(
     }
 }
 
-/// Snapshot ordering does not use per-user progress or name overrides. Modified
-/// time ties stay stable in either direction, as in the original snapshot query.
+/// Snapshot ordering does not use per-user progress or name overrides. Titles
+/// come from a hash map, so equal ones need a fixed order of their own.
 pub(super) fn sort_snapshot_titles(items: &mut [&Title], options: SortOptions) {
     items.sort_by(|left, right| {
-        let order = match options.method {
-            SortMethod::TimeModified => left.mtime.cmp(&right.mtime),
-            _ => natord::compare(&left.title, &right.title),
-        };
-        if options.ascending {
-            order
-        } else {
-            order.reverse()
-        }
+        let [left_key, right_key] = [left, right].map(|title| TitleSortKey {
+            name: &title.title,
+            mtime: title.mtime,
+            progress: 0.0,
+        });
+        compare_title_keys(left_key, right_key, options).then_with(|| left.title.cmp(&right.title))
     });
 }
+
+/// Parse an ascending query parameter: absent or invalid values mean true.
+pub(super) fn parse_ascending(value: Option<&str>) -> bool {
+    value
+        .and_then(|value| value.parse::<i32>().ok())
+        .is_none_or(|value| value != 0)
+}
+
 /// Sorting methods for titles and entries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SortMethod {
@@ -193,10 +178,6 @@ impl SortMethod {
     /// Returns (SortMethod, bool) where bool is true for ascending
     pub fn from_params(sort: Option<&str>, ascend: Option<&str>) -> (Self, bool) {
         let method = sort.map(Self::parse).unwrap_or_default();
-        let ascending = ascend
-            .and_then(|s| s.parse::<i32>().ok())
-            .map(|v| v != 0)
-            .unwrap_or(true); // Default to ascending
-        (method, ascending)
+        (method, parse_ascending(ascend))
     }
 }

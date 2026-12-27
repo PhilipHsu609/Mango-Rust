@@ -3,7 +3,7 @@ mod prepare;
 mod thumbnail;
 
 pub(super) use archive::image_list;
-pub use prepare::{prepare_entries, prepare_progress, spawn_periodic_preparation};
+pub use prepare::{prepare_progress, spawn_periodic_preparation, start_preparation};
 pub use thumbnail::{generate_thumbnail, get_thumbnail, shrink};
 
 use std::path::Path;
@@ -82,7 +82,9 @@ const EXTRACTABLE_ARCHIVE_EXTENSIONS: &[&str] = &["zip", "cbz", "rar", "cbr", "7
 const ALL_ARCHIVE_EXTENSIONS: &[&str] = &["zip", "cbz", "rar", "cbr", "7z", "cb7", "tar", "cbt"];
 
 /// Image formats available as reader pages.
-const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp"];
+const IMAGE_EXTENSIONS: &[&str] = &[
+    "jpg", "jpeg", "png", "gif", "webp", "bmp", "apng", "avif", "jxl", "svg",
+];
 
 /// Check whether an archive can be decoded.
 pub(super) fn is_archive(path: &Path) -> bool {

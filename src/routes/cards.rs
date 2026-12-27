@@ -1,9 +1,9 @@
 use crate::{
     library::{Entry, Title, TitleInfo},
-    routes::presentation::split_entry_name,
+    routes::presentation::{split_entry_name, url},
 };
 
-const UNREADABLE_COVER: &str = "/static/img/icons/icon_x192.png";
+/// Shown for entries that cannot be read and titles without a readable entry.
 const NO_COVER: &str = "/static/img/icons/icon_x192.png";
 
 /// An entry as shown on cards, in lists, and in its options sheet.
@@ -45,10 +45,10 @@ impl EntryCard {
             pages: entry.pages,
             progress: info.get_progress(username, &entry.title).unwrap_or(0),
             cover_url: if entry.err_msg.is_some() {
-                UNREADABLE_COVER.to_string()
+                url(NO_COVER)
             } else {
-                set(&info.entry_cover_url)
-                    .unwrap_or_else(|| format!("/api/cover/{}/{}", title.id, entry.id))
+                url(&set(&info.entry_cover_url)
+                    .unwrap_or_else(|| format!("/api/cover/{}/{}", title.id, entry.id)))
             },
             error: entry.err_msg.clone(),
         }
@@ -118,11 +118,11 @@ impl TitleCard {
             file_name: title.title.clone(),
             cover_url: title_cover(title, info),
             items: title.entries.len() + title.nested_titles.len(),
-            url: if single {
+            url: url(&if single {
                 format!("/reader/{}/{}", title.id, title.entries[0].id)
             } else {
                 format!("/book/{}", title.id)
-            },
+            }),
             opens_sheet: !single,
             finished: false,
         }
@@ -139,16 +139,15 @@ pub fn title_name(title: &Title, info: &TitleInfo) -> String {
 
 pub fn title_cover(title: &Title, info: &TitleInfo) -> String {
     if !info.cover_url.is_empty() {
-        return info.cover_url.clone();
+        return url(&info.cover_url);
     }
     let Some(entry) = title.entries.iter().find(|entry| entry.err_msg.is_none()) else {
-        return NO_COVER.to_string();
+        return url(NO_COVER);
     };
-    info.entry_cover_url
-        .get(&entry.title)
-        .filter(|url| !url.is_empty())
-        .cloned()
-        .unwrap_or_else(|| format!("/api/cover/{}/{}", title.id, entry.id))
+    match info.entry_cover_url.get(&entry.title) {
+        Some(cover) if !cover.is_empty() => url(cover),
+        _ => url(&format!("/api/cover/{}/{}", title.id, entry.id)),
+    }
 }
 
 pub fn count(number: usize, one: &str, many: &str) -> String {

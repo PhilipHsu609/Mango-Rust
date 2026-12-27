@@ -1,22 +1,13 @@
-// Cache module - unified caching API for library operations
-//
-// Provides two-tier caching:
-// 1. Library Cache File - persistent disk cache for entire library structure
-// 2. LRU Cache - in-memory runtime cache for computed data
+// Cache module - persistent disk cache for the entire library structure
 
 mod file;
-pub mod key;
-mod lru;
-
-pub use file::CachedLibraryData;
-pub use lru::{CacheEntryInfo, CacheStats};
 
 use crate::{error::Result, Config, Library};
 use std::path::Path;
 
-/// Cache facade providing unified caching API
+/// The library cache file and whether the configuration enables it
+#[derive(Clone)]
 pub struct Cache {
-    lru_cache: lru::LruCache,
     file_manager: file::CacheFileManager,
     enabled: bool,
 }
@@ -24,46 +15,10 @@ pub struct Cache {
 impl Cache {
     /// Create new cache from configuration
     pub fn new(config: &Config) -> Self {
-        let size_bytes = config.cache_size_mbs * 1024 * 1024;
-        let lru_cache = lru::LruCache::new(size_bytes, config.cache_log_enabled);
-        let file_manager = file::CacheFileManager::new(config.library_cache_path.clone());
-
         Self {
-            lru_cache,
-            file_manager,
+            file_manager: file::CacheFileManager::new(config.library_cache_path.clone()),
             enabled: config.cache_enabled,
         }
-    }
-
-    /// Get cached sorted titles
-    pub fn get_sorted_titles(&mut self, key: &str) -> Option<Vec<String>> {
-        if !self.enabled {
-            return None;
-        }
-        self.lru_cache.get(key)
-    }
-
-    /// Cache sorted titles
-    pub fn set_sorted_titles(&mut self, key: String, title_ids: Vec<String>) {
-        if !self.enabled {
-            return;
-        }
-        self.lru_cache.set(key, title_ids);
-    }
-
-    /// Invalidate progress-dependent title lists for a user.
-    pub fn invalidate_progress(&mut self, username: &str) {
-        if !self.enabled {
-            return;
-        }
-
-        let prefix = format!("sorted_titles:{}:", username);
-        self.invalidate_by_prefix(&prefix);
-    }
-
-    /// Invalidate all cache entries with the given prefix
-    fn invalidate_by_prefix(&mut self, prefix: &str) {
-        self.lru_cache.invalidate_by_prefix(prefix);
     }
 
     /// Save library to cache file
@@ -74,9 +29,9 @@ impl Cache {
         self.file_manager.save(library).await
     }
 
-    /// Get cloneable file manager for background save tasks
-    pub fn file_manager(&self) -> file::CacheFileManager {
-        self.file_manager.clone()
+    /// Direct access to the cache file, also when caching is disabled
+    pub fn file_manager(&self) -> &file::CacheFileManager {
+        &self.file_manager
     }
 
     /// Load library from cache file
@@ -107,137 +62,5 @@ impl Cache {
         }
 
         Ok(Some(cached_data))
-    }
-
-    /// Get cache statistics
-    pub fn stats(&self) -> CacheStats {
-        self.lru_cache.stats()
-    }
-
-    /// Get cache entries for debugging (admin page)
-    pub fn entries(&self) -> Vec<lru::CacheEntryInfo> {
-        self.lru_cache.entries()
-    }
-
-    /// Clear all cached data
-    pub fn clear(&mut self) {
-        if !self.enabled {
-            return;
-        }
-        self.lru_cache.clear();
-    }
-
-    /// Invalidate a specific cache entry by key
-    pub fn invalidate(&mut self, key: &str) {
-        if !self.enabled {
-            return;
-        }
-        self.lru_cache.invalidate(key);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn create_test_config() -> Config {
-        Config {
-            host: "0.0.0.0".to_string(),
-            port: 9000,
-            base_url: "/".to_string(),
-            session_secret: "test".to_string(),
-            library_path: std::path::PathBuf::from("/tmp/library"),
-            db_path: std::path::PathBuf::from("/tmp/test.db"),
-            queue_db_path: std::path::PathBuf::from("/tmp/queue.db"),
-            scan_interval_minutes: 0,
-            thumbnail_generation_interval_hours: 0,
-            log_level: "info".to_string(),
-            upload_path: std::path::PathBuf::from("/tmp/uploads"),
-            plugin_path: std::path::PathBuf::from("/tmp/plugins"),
-            download_timeout_seconds: 30,
-            library_cache_path: std::path::PathBuf::from("/tmp/cache.bin"),
-            cache_enabled: true,
-            cache_size_mbs: 100,
-            cache_log_enabled: false,
-            disable_login: false,
-            default_username: String::new(),
-            auth_proxy_header_name: String::new(),
-            plugin_update_interval_hours: 24,
-        }
-    }
-
-    #[test]
-    fn test_cache_disabled() {
-        let mut config = create_test_config();
-        config.cache_enabled = false;
-
-        let mut cache = Cache::new(&config);
-
-        // Set should be no-op when disabled
-        cache.set_sorted_titles("key".to_string(), vec!["id1".to_string()]);
-        assert!(cache.get_sorted_titles("key").is_none());
-    }
-
-    #[test]
-    fn sorted_titles_are_isolated_by_user_sort_direction_and_input() {
-        let mut cache = Cache::new(&create_test_config());
-        let ids = vec!["title1".to_string(), "title2".to_string()];
-        let reversed_ids = vec!["title2".to_string(), "title1".to_string()];
-        let cases = [
-            ("reader", ids.as_slice(), "name", true),
-            ("other", ids.as_slice(), "name", true),
-            ("reader", ids.as_slice(), "progress", true),
-            ("reader", ids.as_slice(), "name", false),
-            ("reader", reversed_ids.as_slice(), "name", true),
-            ("reader", &ids[..1], "name", true),
-        ];
-
-        for (index, (user, input, method, ascending)) in cases.iter().enumerate() {
-            let key = key::sorted_titles_key(user, input, method, *ascending);
-            assert!(cache.get_sorted_titles(&key).is_none());
-            cache.set_sorted_titles(key, vec![format!("result-{index}")]);
-        }
-        for (index, (user, input, method, ascending)) in cases.iter().enumerate() {
-            let key = key::sorted_titles_key(user, input, method, *ascending);
-            assert_eq!(
-                cache.get_sorted_titles(&key),
-                Some(vec![format!("result-{index}")])
-            );
-        }
-    }
-
-    #[test]
-    fn test_invalidate_progress() {
-        let config = create_test_config();
-        let mut cache = Cache::new(&config);
-        let title_ids = vec!["title1".to_string()];
-        let user1_key = key::sorted_titles_key("user1", &title_ids, "progress", true);
-        let user2_key = key::sorted_titles_key("user2", &title_ids, "progress", true);
-
-        cache.set_sorted_titles(user1_key.clone(), vec!["title1".to_string()]);
-        cache.set_sorted_titles(user2_key.clone(), vec!["title1".to_string()]);
-
-        cache.invalidate_progress("user1");
-
-        assert!(cache.get_sorted_titles(&user1_key).is_none());
-        assert_eq!(
-            cache.get_sorted_titles(&user2_key),
-            Some(vec!["title1".to_string()])
-        );
-    }
-
-    #[test]
-    fn test_clear() {
-        let config = create_test_config();
-        let mut cache = Cache::new(&config);
-
-        cache.set_sorted_titles("key1".to_string(), vec!["t1".to_string()]);
-
-        assert_eq!(cache.stats().entry_count, 1);
-
-        cache.clear();
-
-        assert_eq!(cache.stats().entry_count, 0);
-        assert!(cache.get_sorted_titles("key1").is_none());
     }
 }

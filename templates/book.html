@@ -9,24 +9,24 @@
   {% if !title.parents.is_empty() %}
   <nav aria-label="Breadcrumb" class="breadcrumbs pt-3 text-sm">
     <ol>
-      <li><a href="/library">Library</a></li>
-      {% for parent in title.parents %}<li><a href="/book/{{ parent.0 }}">{{ parent.1 }}</a></li>{% endfor %}
+      <li><a href="{{ crate::base_url() }}library">Library</a></li>
+      {% for parent in title.parents %}<li><a href="{{ crate::base_url() }}book/{{ parent.0 }}">{{ parent.1 }}</a></li>{% endfor %}
     </ol>
   </nav>
   {% endif %}
   <div class="flex items-start gap-1 py-3">
-    <a href="/library" data-back aria-label="Back" class="btn btn-ghost -ml-2 size-11 p-0">{% call icon::back() %}</a>
+    <a href="{{ crate::base_url() }}library" data-back aria-label="Back" class="btn btn-ghost -ml-2 size-11 p-0">{% call icon::back() %}</a>
     <div class="min-w-0 flex-1 pt-1.5">
       <h1 class="text-xl leading-tight font-bold text-balance md:text-3xl">{{ title.name }}</h1>
       <p class="text-sm text-dim">{{ title.summary() }}</p>
       {% if !tags.is_empty() %}
       <ul role="list" aria-label="Tags" class="mt-2 flex flex-wrap gap-1.5">
-        {% for tag in tags %}<li><a href="/tags/{{ tag.encoded }}" class="badge badge-soft">{{ tag.name }}</a></li>{% endfor %}
+        {% for tag in tags %}<li><a href="{{ crate::base_url() }}tags/{{ tag.encoded }}" class="badge badge-soft">{{ tag.name }}</a></li>{% endfor %}
       </ul>
       {% endif %}
     </div>
     <button type="button" data-open-sheet="sort-sheet" aria-label="Sort" class="btn btn-ghost size-11 p-0">{% call icon::sort() %}</button>
-    <button type="button" data-options="/book/{{ title.id }}/options" aria-label="Title options" class="btn btn-ghost size-11 p-0">{% call icon::dots() %}</button>
+    <button type="button" data-options="{{ crate::base_url() }}book/{{ title.id }}/options" aria-label="Title options" class="btn btn-ghost size-11 p-0">{% call icon::dots() %}</button>
   </div>
   <ul role="list" id="contents" class="card-grid">
     {% for child in title.titles %}{% call cards::title_card(child, "", loop.index <= 9) %}{% endfor %}
