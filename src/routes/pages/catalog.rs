@@ -8,7 +8,7 @@ use crate::{
     auth::User,
     error::Result,
     library::{
-        ordering::{compare_title_keys, SortOptions, TitleNameOrder, TitleSortKey},
+        ordering::{compare_title_keys, SortOptions, TitleSortKey},
         reading::title_progress_percent,
         Library, SortMethod, Title,
     },
@@ -60,7 +60,7 @@ async fn title_cards(
             mtime: title.mtime,
             progress: *progress,
         });
-        compare_title_keys(left, right, options, TitleNameOrder::Natural)
+        compare_title_keys(left, right, options)
     });
     Ok(cards.into_iter().map(|(_, card, _)| card).collect())
 }

@@ -95,6 +95,10 @@ pub(super) fn dir_signature(path: &Path) -> Result<String> {
     Ok((checksum as u64).to_string())
 }
 
+/// Change this when a scan derives different data from the same files, so that
+/// titles restored from the persistent cache are scanned again.
+const FINGERPRINT_VERSION: &str = "v3";
+
 /// Fingerprint visible library contents without opening archives. Include the
 /// metadata of readable files so replacing an archive or changing loose pages
 /// invalidates the cached title even when the filename stays the same.
@@ -143,7 +147,7 @@ pub(super) fn calculate_contents_signature(path: &Path) -> Result<String> {
 
     let mut hasher = Sha1::new();
     visit(path, &mut hasher)?;
-    Ok(format!("v2:{:x}", hasher.finalize()))
+    Ok(format!("{FINGERPRINT_VERSION}:{:x}", hasher.finalize()))
 }
 
 pub(super) fn filesystem_ctime(metadata: &std::fs::Metadata) -> i64 {

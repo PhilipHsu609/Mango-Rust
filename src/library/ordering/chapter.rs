@@ -77,7 +77,7 @@ impl ChapterSorter {
             .collect();
         let mut keys: Vec<(String, KeyRange)> = ranges
             .into_iter()
-            .filter(|(_, range)| range.count >= names.len() / 2)
+            .filter(|(_, range)| range.count * 2 >= names.len())
             .collect();
         keys.sort_by(|(_, left), (_, right)| {
             right

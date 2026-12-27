@@ -9,10 +9,7 @@ use crate::{
     auth::User,
     error::{Error, Result},
     library::{
-        ordering::{
-            compare_title_keys, sort_entries, EntryOrdering, SortOptions, TitleNameOrder,
-            TitleSortKey,
-        },
+        ordering::{compare_title_keys, sort_entries, EntryOrdering, SortOptions, TitleSortKey},
         reading::title_progress_percent,
         Library, SortMethod, Title,
     },
@@ -130,7 +127,7 @@ async fn title_view(
             method: options.method,
             ascending: true,
         };
-        compare_title_keys(left, right, by_method, TitleNameOrder::Natural)
+        compare_title_keys(left, right, by_method)
     });
     if !options.ascending {
         nested.reverse();
