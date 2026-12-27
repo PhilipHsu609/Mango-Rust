@@ -13,9 +13,9 @@ use tokio::sync::Mutex;
 
 use crate::error::Result;
 use crate::library::storage::{self, StorageIssue};
-use crate::library::{Library, SharedLibrary, Title};
+use crate::library::{Entry, Library, SharedLibrary, Title};
 use crate::Storage;
-use ids::{IdIndex, PendingIds};
+use ids::IdRegistry;
 
 /// Serialize scan-and-swap cycles so an older scan cannot replace a newer one.
 pub(crate) static SCAN_LOCK: Mutex<()> = Mutex::const_new(());
@@ -98,6 +98,12 @@ pub async fn scan(
     }
 }
 
+/// Problems found while scanning one root directory, as (path, message).
+type RootIssues = Vec<(PathBuf, String)>;
+
+/// The title of one root directory, or `None` if it has none or failed to scan.
+type ScannedRoot = (Option<Arc<Title>>, RootIssues);
+
 async fn scan_inner(
     library: &mut Library,
     previous: Option<Arc<Library>>,
@@ -106,14 +112,61 @@ async fn scan_inner(
     if let Some(previous) = &previous {
         library.metadata = Arc::clone(&previous.metadata);
     }
+    let previous = previous.as_deref();
 
     let scan_start = std::time::Instant::now();
     tracing::info!("Starting library scan: {}", library.path.display());
 
-    // Collect all directory paths first
-    let mut title_paths = Vec::new();
-    let mut scan_issues = Vec::new();
-    let mut dir_entries = tokio::fs::read_dir(&library.path).await?;
+    let root_paths = root_directories(&library.path).await?;
+    tracing::info!("Found {} directories to scan", root_paths.len());
+    SCAN_ROOTS_TOTAL.store(root_paths.len(), Ordering::Relaxed);
+
+    let ids = Arc::new(IdRegistry::new(
+        library.storage.clone(),
+        library.path.clone(),
+    ));
+    let tasks = spawn_root_scans(&root_paths, previous, &ids);
+    let (titles, scan_issues) =
+        collect_roots(library, previous, publisher, &root_paths, tasks, &ids).await?;
+    library.titles = Arc::new(titles);
+
+    // Refresh metadata snapshots for all titles.
+    load_metadata(library, previous).await;
+
+    // Mark items in database as unavailable if not found during scan
+    ids::mark_unavailable(library).await?;
+    library.storage_report = Some(Arc::new(completed_report(library, scan_issues)));
+    if let Some(publisher) = publisher {
+        library.cache.lock().await.clear();
+        publisher.store(Arc::new(library.clone()));
+    }
+
+    let title_count: usize = library
+        .titles
+        .values()
+        .map(|title| 1 + title.deep_titles().len())
+        .sum();
+    let entry_count: usize = library
+        .titles
+        .values()
+        .map(|title| title.deep_entries().len())
+        .sum();
+    tracing::info!(
+        "Library scan complete: {} titles, {} entries ({:.2}s)",
+        title_count,
+        entry_count,
+        scan_start.elapsed().as_secs_f64()
+    );
+
+    // Save before the caller releases `SCAN_LOCK`, so saves cannot land out of order.
+    save_to_cache(library).await;
+
+    Ok(())
+}
+
+async fn root_directories(library_path: &Path) -> Result<Vec<PathBuf>> {
+    let mut paths = Vec::new();
+    let mut dir_entries = tokio::fs::read_dir(library_path).await?;
     while let Some(entry) = dir_entries.next_entry().await? {
         let entry_path = entry.path();
         if entry_path
@@ -122,161 +175,124 @@ async fn scan_inner(
             .is_some_and(|name| !name.starts_with('.'))
             && entry_path.is_dir()
         {
-            title_paths.push(entry_path);
+            paths.push(entry_path);
         }
     }
+    Ok(paths)
+}
 
-    tracing::info!("Found {} directories to scan", title_paths.len());
+/// Scan the root directories in parallel with controlled concurrency.
+fn spawn_root_scans(
+    root_paths: &[PathBuf],
+    previous: Option<&Library>,
+    ids: &Arc<IdRegistry>,
+) -> tokio::task::JoinSet<ScannedRoot> {
+    const ROOT_WORKERS: usize = 20;
 
-    let mut pending_ids = PendingIds::default();
-    // Most rescans need no ID lookups; load the tables only if a title changed.
-    let indexes = Arc::new(tokio::sync::OnceCell::new());
-
-    // Process titles in parallel with controlled concurrency
-    let concurrency_limit = 20; // Increased from 5 to 20 for better parallelism
-    let semaphore = Arc::new(tokio::sync::Semaphore::new(concurrency_limit));
-    let storage = library.storage.clone();
-    let library_path = library.path.clone();
-    let previous_titles: HashMap<&Path, &str> = previous
-        .as_deref()
+    let semaphore = Arc::new(tokio::sync::Semaphore::new(ROOT_WORKERS));
+    let previous_titles: HashMap<&Path, &Arc<Title>> = previous
         .map(|library| {
             library
                 .titles
                 .values()
-                .map(|title| (title.path.as_path(), title.id.as_str()))
+                .map(|title| (title.path.as_path(), title))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut tasks = tokio::task::JoinSet::new();
+    for path in root_paths {
+        let semaphore = Arc::clone(&semaphore);
+        let ids = Arc::clone(ids);
+        let old_title = previous_titles.get(path.as_path()).copied().cloned();
+        let path = path.clone();
+        tasks.spawn(async move {
+            let _permit = semaphore.acquire().await.unwrap();
+            let mut issues = Vec::new();
+            let title = scan_root(&path, old_title, &ids, &mut issues)
+                .await
+                .unwrap_or_else(|message| {
+                    tracing::warn!("{}: {}", path.display(), message);
+                    issues.push((path, message));
+                    None
+                });
+            (title, issues)
+        });
+    }
+    tasks
+}
+
+/// Scan one root directory, reusing `old_title` if nothing in it changed.
+/// The error is the message of the storage issue to report.
+async fn scan_root(
+    path: &Path,
+    old_title: Option<Arc<Title>>,
+    ids: &IdRegistry,
+    issues: &mut RootIssues,
+) -> std::result::Result<Option<Arc<Title>>, String> {
+    let fingerprint_path = path.to_path_buf();
+    let fingerprint = tokio::task::spawn_blocking(move || {
+        filesystem::calculate_contents_signature(&fingerprint_path)
+    })
+    .await
+    .map_err(|error| format!("Fingerprint task failed: {error}"))?
+    .map_err(|error| format!("Unable to scan region: {error}"))?;
+    if let Some(old_title) = old_title {
+        if old_title.contents_signature == fingerprint
+            && old_title
+                .deep_entries()
+                .iter()
+                .all(|entry| entry.size_known)
+            && ids.reuse(&old_title).await
+        {
+            return Ok(Some(old_title));
+        }
+    }
+
+    let mut title = discovery::title_from_directory(path.to_path_buf(), issues)
+        .await
+        .map_err(|error| format!("Unable to scan region: {error}"))?;
+    // Do not silently erase skipped-entry errors on an unchanged rescan.
+    title.contents_signature = if issues.is_empty() {
+        fingerprint
+    } else {
+        String::new()
+    };
+    if title.entries.is_empty() && title.nested_titles.is_empty() {
+        return Ok(None);
+    }
+    ids.assign(&mut title)
+        .await
+        .map_err(|error| format!("Failed to assign IDs: {error}"))?;
+    Ok(Some(Arc::new(title)))
+}
+
+/// Collect the root scans as they complete, so that progress reflects actual
+/// work, and publish the completed roots in batches. All IDs are saved on return.
+async fn collect_roots(
+    library: &mut Library,
+    previous: Option<&Library>,
+    publisher: Option<&SharedLibrary>,
+    root_paths: &[PathBuf],
+    mut tasks: tokio::task::JoinSet<ScannedRoot>,
+    ids: &IdRegistry,
+) -> Result<(HashMap<String, Arc<Title>>, Vec<StorageIssue>)> {
+    let scan_start = std::time::Instant::now();
+    let root_count = root_paths.len();
+    let publish_batch = root_count.div_ceil(20).max(1);
+    let previous_entries: HashMap<&str, &Entry> = previous
+        .map(|library| {
+            library
+                .titles
+                .values()
+                .flat_map(|title| title.deep_entries())
+                .map(|entry| (entry.id.as_str(), entry))
                 .collect()
         })
         .unwrap_or_default();
 
-    let root_paths: HashSet<PathBuf> = title_paths.iter().cloned().collect();
-    let root_count = title_paths.len();
-    SCAN_ROOTS_TOTAL.store(root_count, Ordering::Relaxed);
-    let publish_batch = root_count.div_ceil(20).max(1);
-    let mut tasks = tokio::task::JoinSet::new();
-    for title_path in title_paths {
-        let sem = semaphore.clone();
-        let storage_clone = storage.clone();
-        let lib_path = library_path.clone();
-        let indexes = indexes.clone();
-        let old_id = previous_titles
-            .get(title_path.as_path())
-            .map(|id| id.to_string());
-        let prior = previous.as_ref().map(Arc::clone);
-
-        tasks.spawn(async move {
-            let _permit = sem.acquire().await.unwrap();
-            let mut observed = Vec::new();
-
-            let fingerprint_path = title_path.clone();
-            let fingerprint = match tokio::task::spawn_blocking(move || {
-                filesystem::calculate_contents_signature(&fingerprint_path)
-            })
-            .await
-            {
-                Ok(Ok(signature)) => signature,
-                Ok(Err(error)) => {
-                    tracing::warn!("Failed to fingerprint {}: {}", title_path.display(), error);
-                    observed.push((
-                        title_path.clone(),
-                        format!("Unable to scan region: {error}"),
-                    ));
-                    return (None, observed);
-                }
-                Err(error) => {
-                    tracing::warn!(
-                        "Fingerprint task failed for {}: {}",
-                        title_path.display(),
-                        error
-                    );
-                    observed.push((
-                        title_path.clone(),
-                        format!("Fingerprint task failed: {error}"),
-                    ));
-                    return (None, observed);
-                }
-            };
-            if let (Some(prior), Some(id)) = (prior, old_id) {
-                if let Some(old_title) = prior.titles.get(&id) {
-                    if old_title.contents_signature == fingerprint
-                        && old_title
-                            .deep_entries()
-                            .iter()
-                            .all(|entry| entry.size_known)
-                    {
-                        return (
-                            Some((Arc::clone(old_title), PendingIds::default())),
-                            observed,
-                        );
-                    }
-                }
-            }
-
-            let mut title =
-                match discovery::title_from_directory(title_path.clone(), &mut observed).await {
-                    Ok(t) => t,
-                    Err(e) => {
-                        tracing::warn!("Failed to scan title at {}: {}", title_path.display(), e);
-                        observed.push((title_path.clone(), format!("Unable to scan region: {e}")));
-                        return (None, observed);
-                    }
-                };
-            // Do not silently erase skipped-entry errors on an unchanged rescan.
-            title.contents_signature = if observed.is_empty() {
-                fingerprint
-            } else {
-                String::new()
-            };
-            if title.entries.is_empty() && title.nested_titles.is_empty() {
-                return (None, observed);
-            }
-
-            let (title_index, entry_index) = match indexes
-                .get_or_try_init(|| async {
-                    Ok::<_, crate::error::Error>((
-                        IdIndex::load(&storage_clone, "titles").await?,
-                        IdIndex::load(&storage_clone, "ids").await?,
-                    ))
-                })
-                .await
-            {
-                Ok(indexes) => indexes,
-                Err(error) => {
-                    tracing::warn!("Failed to load ID index: {}", error);
-                    observed.push((
-                        title_path.clone(),
-                        format!("Failed to load ID index: {error}"),
-                    ));
-                    return (None, observed);
-                }
-            };
-            let mut pending_ids = PendingIds::default();
-            if let Err(error) = Box::pin(ids::assign_title_tree_ids(
-                &mut title,
-                None,
-                &lib_path,
-                &storage_clone,
-                title_index,
-                entry_index,
-                &mut pending_ids,
-            ))
-            .await
-            {
-                tracing::warn!(
-                    "Failed to assign IDs for {}: {}",
-                    title_path.display(),
-                    error
-                );
-                observed.push((title_path.clone(), format!("Failed to assign IDs: {error}")));
-                return (None, observed);
-            }
-
-            (Some((Arc::new(title), pending_ids)), observed)
-        });
-    }
-
-    // Collect results as tasks complete so progress reflects actual work,
-    // not the launch order of root directories.
     let mut new_titles = HashMap::new();
+    let mut scan_issues = Vec::new();
+    let mut changed_entries = Vec::new();
     let mut partial_titles: Option<HashMap<String, Arc<Title>>> = None;
     let mut completed_roots = 0;
     let mut published_roots = 0;
@@ -292,13 +308,22 @@ async fn scan_inner(
                 completed_roots += 1;
                 SCAN_ROOTS_DONE.store(completed_roots, Ordering::Relaxed);
                 match joined {
-                    Ok((result, observed)) => {
-                        scan_issues.extend(observed.into_iter().map(|(path, message)| {
+                    Ok((title, issues)) => {
+                        scan_issues.extend(issues.into_iter().map(|(path, message)| {
                             StorageIssue::new(&library.path, &path, message)
                         }));
-                        if let Some((title, ids)) = result {
-                            pending_ids.titles.extend(ids.titles);
-                            pending_ids.entries.extend(ids.entries);
+                        if let Some(title) = title {
+                            changed_entries.extend(
+                                title
+                                    .deep_entries()
+                                    .into_iter()
+                                    .filter(|entry| {
+                                        previous_entries
+                                            .get(entry.id.as_str())
+                                            .is_some_and(|old| contents_changed(old, entry))
+                                    })
+                                    .map(|entry| entry.id.clone()),
+                            );
                             new_titles.insert(title.id.clone(), title);
                         }
                     }
@@ -318,13 +343,13 @@ async fn scan_inner(
                 publish_tick = true;
             }
         }
-        if let Some(publisher) = &publisher {
+        if let Some(publisher) = publisher {
             if completed_roots > published_roots
                 && (publish_tick || completed_roots - published_roots >= publish_batch)
             {
                 let partial = partial_titles.get_or_insert_with(|| {
+                    let root_paths: HashSet<&PathBuf> = root_paths.iter().collect();
                     let mut titles = previous
-                        .as_deref()
                         .map(|library| library.titles.as_ref().clone())
                         .unwrap_or_default();
                     titles.retain(|_, title| root_paths.contains(&title.path));
@@ -335,16 +360,8 @@ async fn scan_inner(
                         .iter()
                         .map(|(id, title)| (id.clone(), Arc::clone(title))),
                 );
-                if !pending_ids.titles.is_empty() || !pending_ids.entries.is_empty() {
-                    ids::bulk_insert_ids(
-                        &library.storage,
-                        &pending_ids.titles,
-                        &pending_ids.entries,
-                    )
-                    .await?;
-                    pending_ids.titles.clear();
-                    pending_ids.entries.clear();
-                }
+                ids.save(&changed_entries).await?;
+                changed_entries.clear();
 
                 library.cache.lock().await.clear();
                 library.titles = Arc::new(partial.clone());
@@ -353,67 +370,36 @@ async fn scan_inner(
             }
         }
     }
+    ids.save(&changed_entries).await?;
+    Ok((new_titles, scan_issues))
+}
 
-    let title_count: usize = new_titles
-        .values()
-        .map(|title| 1 + title.deep_titles().len())
-        .sum();
-    let entry_count: usize = new_titles
-        .values()
-        .map(|title| title.deep_entries().len())
-        .sum();
-    // Bulk insert all new IDs in a single transaction
+/// Whether stored page sizes of the entry may no longer match its pages.
+fn contents_changed(old: &Entry, new: &Entry) -> bool {
+    old.signature != new.signature
+        || old.mtime != new.mtime
+        || old.size_bytes != new.size_bytes
+        || old.image_files != new.image_files
+}
 
-    if !pending_ids.titles.is_empty() || !pending_ids.entries.is_empty() {
-        ids::bulk_insert_ids(&library.storage, &pending_ids.titles, &pending_ids.entries).await?;
-        tracing::info!(
-            "Bulk inserted {} new titles and {} new entries to database",
-            pending_ids.titles.len(),
-            pending_ids.entries.len()
-        );
-    }
-
-    library.titles = Arc::new(new_titles);
-
-    // Refresh metadata snapshots for all titles.
-    load_metadata(library, previous.as_deref()).await;
-
-    // Mark items in database as unavailable if not found during scan
-    ids::mark_unavailable(library).await?;
-    scan_issues.sort_by(|left, right| {
+fn completed_report(library: &Library, mut issues: Vec<StorageIssue>) -> storage::StorageReport {
+    issues.sort_by(|left, right| {
         left.path
             .cmp(&right.path)
             .then(left.message.cmp(&right.message))
     });
-    scan_issues.dedup_by(|left, right| left.path == right.path && left.message == right.message);
+    issues.dedup_by(|left, right| left.path == right.path && left.message == right.message);
     let measured_at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs() as i64;
-    library.storage_report = Some(Arc::new(storage::aggregate(
+    storage::aggregate(
         &library.path,
         &library.titles,
         Some(measured_at),
         false,
-        scan_issues,
-    )));
-    if let Some(publisher) = publisher {
-        library.cache.lock().await.clear();
-        publisher.store(Arc::new(library.clone()));
-    }
-
-    let scan_duration = scan_start.elapsed();
-    tracing::info!(
-        "Library scan complete: {} titles, {} entries ({:.2}s)",
-        title_count,
-        entry_count,
-        scan_duration.as_secs_f64()
-    );
-
-    // Save before the caller releases `SCAN_LOCK`, so saves cannot land out of order.
-    save_to_cache(library).await;
-
-    Ok(())
+        issues,
+    )
 }
 
 /// Save the scanned library to the persistent cache file; failures only log.
