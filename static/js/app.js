@@ -64,8 +64,8 @@ const send = async (method, url, body) => {
 			event.preventDefault();
 			location.replace(link.href);
 		}
-		// Back to wherever this page was opened from, if that was in the app.
-		if ('back' in link.dataset && document.referrer.startsWith(location.origin + BASE) && !document.referrer.includes('/login')) {
+		// Back to wherever this page was opened from, if that was in the app and in this tab.
+		if ('back' in link.dataset && canGoBack() && document.referrer.startsWith(location.origin + BASE) && !document.referrer.includes('/login')) {
 			event.preventDefault();
 			history.back();
 		}

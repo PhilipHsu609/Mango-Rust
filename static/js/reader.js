@@ -96,7 +96,7 @@
 	};
 	const exit = async () => {
 		await saved();
-		if (sessionStorage.getItem(FROM_KEY)) history.back();
+		if (sessionStorage.getItem(FROM_KEY) && canGoBack()) history.back();
 		else location.replace(root.dataset.exitUrl);
 	};
 
