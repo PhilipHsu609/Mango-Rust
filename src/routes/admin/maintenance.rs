@@ -233,8 +233,10 @@ pub async fn missing_items_page(
 pub async fn thumbnail_progress(
     AdminOnly(_username): AdminOnly,
 ) -> Result<Json<serde_json::Value>> {
+    let progress = media::prepare_progress();
     Ok(Json(serde_json::json!({
-        "progress": media::prepare_progress()
+        "running": progress.is_some(),
+        "progress": progress.unwrap_or(0.0)
     })))
 }
 
@@ -255,11 +257,7 @@ pub async fn generate_thumbnails(
     State(state): State<AppState>,
     AdminOnly(_username): AdminOnly,
 ) -> axum::response::Response {
-    tokio::spawn(async move {
-        if let Err(error) = media::prepare_entries(&state.library, &state.storage).await {
-            tracing::error!("Preparing covers and page sizes failed: {}", error);
-        }
-    });
+    media::start_preparation(state.library, state.storage);
 
     StatusCode::OK.into_response()
 }
