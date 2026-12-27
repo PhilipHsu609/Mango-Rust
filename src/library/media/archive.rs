@@ -4,6 +4,7 @@ use std::path::Path;
 
 use super::{image_dimensions, is_image_file};
 use crate::error::Result;
+use crate::library::ordering::compare_numerically;
 
 /// Extract list of image filenames from an archive (ZIP, RAR, 7z)
 /// Uses spawn_blocking to avoid blocking the async runtime
@@ -59,8 +60,7 @@ pub(in crate::library) async fn image_list(archive_path: &Path) -> Result<Vec<St
             .filter(|name| is_image_file(name))
             .collect();
 
-        // Sort naturally (Chapter 2 before Chapter 10)
-        images.sort_by(|a, b| natord::compare(a, b));
+        images.sort_by(|a, b| compare_numerically(a, b));
 
         Ok(images)
     })

@@ -1,373 +1,355 @@
-use std::collections::HashMap;
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 
-use crate::error::Result;
-use crate::library::{Entry, Library, Title};
+use tokio::sync::Mutex;
+
+use crate::error::{Error, Result};
+use crate::library::{Library, Title};
 use crate::Storage;
+
+#[derive(Clone, Copy)]
+enum IdTable {
+    Titles,
+    Entries,
+}
+
+impl IdTable {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Titles => "titles",
+            Self::Entries => "ids",
+        }
+    }
+}
+
+/// The ID of a title or entry with the path and signature that identify it.
+struct IdRecord {
+    id: String,
+    path: String,
+    signature: String,
+}
 
 struct StoredId {
     id: String,
+    path: String,
     signature: Option<String>,
-    unavailable: i64,
+    available: bool,
 }
 
-/// IDs owned by one scan worker until its completed title reaches the collector.
-#[derive(Default)]
-pub(super) struct PendingIds {
-    pub(super) titles: Vec<(String, String, String)>,
-    pub(super) entries: Vec<(String, String, String)>,
-}
-
-pub(super) struct IdIndex {
-    by_path: HashMap<String, StoredId>,
-    by_signature: HashMap<String, Vec<(String, String)>>,
+/// Table rows as they were when this scan first needed an ID.
+struct IdIndex {
+    rows: Vec<StoredId>,
+    by_path: HashMap<String, usize>,
+    by_signature: HashMap<String, Vec<usize>>,
 }
 
 impl IdIndex {
-    pub(super) async fn load(storage: &Storage, table: &'static str) -> Result<Self> {
-        let query = match table {
-            "titles" => "SELECT id, path, signature, unavailable FROM titles",
-            "ids" => "SELECT id, path, signature, unavailable FROM ids",
-            _ => unreachable!("ID table is selected internally"),
-        };
-        let rows: Vec<(String, String, Option<String>, i64)> =
-            sqlx::query_as(query).fetch_all(storage.pool()).await?;
-        let mut by_path = HashMap::with_capacity(rows.len());
-        let mut by_signature: HashMap<String, Vec<(String, String)>> = HashMap::new();
-        for (id, path, signature, unavailable) in rows {
+    async fn load(storage: &Storage, table: IdTable) -> Result<Self> {
+        let query = format!(
+            "SELECT id, path, signature, unavailable FROM {}",
+            table.name()
+        );
+        let stored: Vec<(String, String, Option<String>, i64)> =
+            sqlx::query_as(&query).fetch_all(storage.pool()).await?;
+        let mut rows = Vec::with_capacity(stored.len());
+        let mut by_path = HashMap::with_capacity(stored.len());
+        let mut by_signature: HashMap<String, Vec<usize>> = HashMap::new();
+        for (index, (id, path, signature, unavailable)) in stored.into_iter().enumerate() {
+            by_path.insert(path.clone(), index);
             if let Some(signature) = &signature {
                 by_signature
                     .entry(signature.clone())
                     .or_default()
-                    .push((id.clone(), path.clone()));
+                    .push(index);
             }
-            by_path.insert(
+            rows.push(StoredId {
+                id,
                 path,
-                StoredId {
-                    id,
-                    signature,
-                    unavailable,
-                },
-            );
+                signature,
+                available: unavailable == 0,
+            });
         }
         Ok(Self {
+            rows,
             by_path,
             by_signature,
         })
     }
 
-    fn find(&self, path: &str, signature: &str) -> Option<(&str, bool)> {
-        if let Some(stored) = self.by_path.get(path) {
-            let unchanged =
-                stored.signature.as_deref() == Some(signature) && stored.unavailable == 0;
-            return Some((&stored.id, !unchanged));
+    /// The row for a scanned path, or else the row it was moved or renamed from.
+    /// A row whose own path still exists was not moved: that path keeps the ID.
+    fn find(
+        &self,
+        library_path: &Path,
+        path: &str,
+        signature: &str,
+        used: &HashSet<String>,
+    ) -> Option<&StoredId> {
+        if let Some(&index) = self.by_path.get(path) {
+            let row = &self.rows[index];
+            return (!used.contains(&row.id)).then_some(row);
         }
         self.by_signature
             .get(signature)?
             .iter()
-            .max_by(|(_, left), (_, right)| {
-                path_component_similarity(left, path)
-                    .total_cmp(&path_component_similarity(right, path))
+            .map(|&index| &self.rows[index])
+            .filter(|row| !used.contains(&row.id) && !library_path.join(&row.path).exists())
+            .max_by(|left, right| {
+                left.available.cmp(&right.available).then_with(|| {
+                    path_component_similarity(&left.path, path)
+                        .total_cmp(&path_component_similarity(&right.path, path))
+                })
             })
-            .map(|(id, _)| (id.as_str(), true))
     }
 }
 
-/// Bulk insert title and entry IDs in a single transaction
-/// Matches the pattern from original Mango for performance
-pub(super) async fn bulk_insert_ids(
-    storage: &Storage,
-    title_ids: &[(String, String, String)], // (id, path, signature)
-    entry_ids: &[(String, String, String)], // (id, path, signature)
-) -> Result<()> {
-    let mut tx = storage.pool().begin().await?;
-
-    // Insert all title IDs
-    for (id, path, signature) in title_ids {
-        sqlx::query(
-            "INSERT INTO titles (id, path, signature, unavailable) VALUES (?, ?, ?, 0)
-             ON CONFLICT(path) DO UPDATE SET id = ?, signature = ?, unavailable = 0",
-        )
-        .bind(id)
-        .bind(path)
-        .bind(signature)
-        .bind(id)
-        .bind(signature)
-        .execute(&mut *tx)
-        .await?;
-    }
-
-    // Insert all entry IDs
-    for (id, path, signature) in entry_ids {
-        sqlx::query(
-            "INSERT INTO ids (id, path, signature, unavailable) VALUES (?, ?, ?, 0)
-             ON CONFLICT(path) DO UPDATE SET id = ?, signature = ?, unavailable = 0",
-        )
-        .bind(id)
-        .bind(path)
-        .bind(signature)
-        .bind(id)
-        .bind(signature)
-        .execute(&mut *tx)
-        .await?;
-    }
-
-    tx.commit().await?;
-    Ok(())
+/// ID assignment state of one table during one scan.
+#[derive(Default)]
+struct TableIds {
+    index: Option<IdIndex>,
+    /// Every ID given out by this scan.
+    used: HashSet<String>,
+    /// New and changed rows, in the order they must be written.
+    pending: Vec<IdRecord>,
 }
 
-pub(super) async fn assign_title_tree_ids(
-    title: &mut Title,
-    parent_id: Option<String>,
-    library_path: &Path,
-    storage: &Storage,
-    title_index: &IdIndex,
-    entry_index: &IdIndex,
-    pending_ids: &mut PendingIds,
-) -> Result<()> {
-    title.parent_id = parent_id;
-    if let Some(id) = find_existing_title_id(library_path, title, storage, title_index).await? {
-        title.id = id;
-    } else {
-        let relative_path = title
-            .path
-            .strip_prefix(library_path)
-            .map_err(|_| {
-                crate::error::Error::Internal(format!(
-                    "Path {} is not within library root {}",
-                    title.path.display(),
-                    library_path.display()
-                ))
-            })?
-            .to_string_lossy()
-            .to_string();
-        pending_ids
-            .titles
-            .push((title.id.clone(), relative_path, title.signature.clone()));
+impl TableIds {
+    async fn load(&mut self, storage: &Storage, table: IdTable) -> Result<()> {
+        if self.index.is_none() {
+            self.index = Some(IdIndex::load(storage, table).await?);
+        }
+        Ok(())
     }
 
-    for entry in &mut title.entries {
-        if let Some(id) = find_existing_entry_id(library_path, entry, storage, entry_index).await? {
-            entry.id = id;
-        } else {
-            let relative_path = entry
-                .path
-                .strip_prefix(library_path)
-                .map_err(|_| {
-                    crate::error::Error::Internal(format!(
-                        "Path {} is not within library root {}",
-                        entry.path.display(),
-                        library_path.display()
-                    ))
-                })?
-                .to_string_lossy()
-                .to_string();
-            pending_ids
-                .entries
-                .push((entry.id.clone(), relative_path, entry.signature.clone()));
+    /// Replace the provisional `id` with the stored one, if there is any.
+    fn assign(
+        &mut self,
+        library_path: &Path,
+        path: &Path,
+        signature: &str,
+        id: &mut String,
+    ) -> Result<()> {
+        let path = relative_path(library_path, path)?;
+        let stored = self
+            .index
+            .as_ref()
+            .and_then(|index| index.find(library_path, &path, signature, &self.used));
+        let unchanged = stored.is_some_and(|row| {
+            row.path == path && row.signature.as_deref() == Some(signature) && row.available
+        });
+        if let Some(row) = stored {
+            id.clone_from(&row.id);
+        }
+        self.used.insert(id.clone());
+        if !unchanged {
+            self.pending.push(IdRecord {
+                id: id.clone(),
+                path,
+                signature: signature.to_string(),
+            });
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct ScanIds {
+    titles: TableIds,
+    entries: TableIds,
+}
+
+impl ScanIds {
+    fn assign_tree(
+        &mut self,
+        library_path: &Path,
+        title: &mut Title,
+        parent_id: Option<String>,
+    ) -> Result<()> {
+        title.parent_id = parent_id;
+        self.titles
+            .assign(library_path, &title.path, &title.signature, &mut title.id)?;
+        for entry in &mut title.entries {
+            self.entries
+                .assign(library_path, &entry.path, &entry.signature, &mut entry.id)?;
+        }
+        for nested in &mut title.nested_titles {
+            self.assign_tree(library_path, nested, Some(title.id.clone()))?;
+        }
+        Ok(())
+    }
+}
+
+/// Gives out the IDs of one scan, each at most once across all of its workers.
+pub(super) struct IdRegistry {
+    storage: Storage,
+    library_path: PathBuf,
+    state: Mutex<ScanIds>,
+}
+
+impl IdRegistry {
+    pub(super) fn new(storage: Storage, library_path: PathBuf) -> Self {
+        Self {
+            storage,
+            library_path,
+            state: Mutex::default(),
         }
     }
 
-    let parent_id = title.id.clone();
-    for nested in &mut title.nested_titles {
-        Box::pin(assign_title_tree_ids(
-            nested,
-            Some(parent_id.clone()),
-            library_path,
-            storage,
-            title_index,
-            entry_index,
-            pending_ids,
-        ))
-        .await?;
+    /// Keep the IDs of an unchanged title tree. Returns false, keeping none, if
+    /// a file that moved during the scan already took one of them.
+    pub(super) async fn reuse(&self, title: &Title) -> bool {
+        let titles = || std::iter::once(title).chain(title.deep_titles());
+        let entries = title.deep_entries();
+        let mut state = self.state.lock().await;
+        if titles().any(|title| state.titles.used.contains(&title.id))
+            || entries
+                .iter()
+                .any(|entry| state.entries.used.contains(&entry.id))
+        {
+            return false;
+        }
+        state
+            .titles
+            .used
+            .extend(titles().map(|title| title.id.clone()));
+        state
+            .entries
+            .used
+            .extend(entries.iter().map(|entry| entry.id.clone()));
+        true
     }
-    Ok(())
-}
 
-async fn find_existing_title_id(
-    library_path: &Path,
-    title: &Title,
-    storage: &Storage,
-    index: &IdIndex,
-) -> Result<Option<String>> {
-    let relative_path = title
-        .path
-        .strip_prefix(library_path)
-        .map_err(|_| {
-            crate::error::Error::Internal(format!(
-                "Path {} is not within library root {}",
-                title.path.display(),
-                library_path.display()
-            ))
-        })?
-        .to_string_lossy()
-        .to_string();
+    /// Assign stored or new IDs to a scanned title tree.
+    pub(super) async fn assign(&self, title: &mut Title) -> Result<()> {
+        let mut state = self.state.lock().await;
+        // Most rescans need no ID lookups; load the tables only if a title changed.
+        state.titles.load(&self.storage, IdTable::Titles).await?;
+        state.entries.load(&self.storage, IdTable::Entries).await?;
+        state.assign_tree(&self.library_path, title, None)
+    }
 
-    find_existing_id("titles", &relative_path, &title.signature, storage, index).await
-}
-
-async fn find_existing_entry_id(
-    library_path: &Path,
-    entry: &Entry,
-    storage: &Storage,
-    index: &IdIndex,
-) -> Result<Option<String>> {
-    let relative_path = entry
-        .path
-        .strip_prefix(library_path)
-        .map_err(|_| {
-            crate::error::Error::Internal(format!(
-                "Path {} is not within library root {}",
-                entry.path.display(),
-                library_path.display()
-            ))
-        })?
-        .to_string_lossy()
-        .to_string();
-
-    find_existing_id("ids", &relative_path, &entry.signature, storage, index).await
-}
-
-async fn find_existing_id(
-    table: &'static str,
-    path: &str,
-    signature: &str,
-    storage: &Storage,
-    index: &IdIndex,
-) -> Result<Option<String>> {
-    let Some((id, should_update)) = index.find(path, signature) else {
-        return Ok(None);
-    };
-    if should_update {
-        let update_query = match table {
-            "titles" => "UPDATE titles SET path = ?, signature = ?, unavailable = 0 WHERE id = ?",
-            "ids" => "UPDATE ids SET path = ?, signature = ?, unavailable = 0 WHERE id = ?",
-            _ => unreachable!("ID table is selected internally"),
+    /// Write the IDs assigned since the last call, and drop the stored page
+    /// sizes of `changed_entries`, in one transaction.
+    pub(super) async fn save(&self, changed_entries: &[String]) -> Result<()> {
+        let (titles, entries) = {
+            let mut state = self.state.lock().await;
+            (
+                std::mem::take(&mut state.titles.pending),
+                std::mem::take(&mut state.entries.pending),
+            )
         };
-        sqlx::query(update_query)
-            .bind(path)
-            .bind(signature)
-            .bind(id)
-            .execute(storage.pool())
-            .await?;
+        if titles.is_empty() && entries.is_empty() && changed_entries.is_empty() {
+            return Ok(());
+        }
+
+        let mut tx = self.storage.pool().begin().await?;
+        for (table, records) in [(IdTable::Titles, &titles), (IdTable::Entries, &entries)] {
+            let query = format!(
+                "INSERT INTO {} (id, path, signature, unavailable) VALUES (?, ?, ?, 0)
+                 ON CONFLICT(id) DO UPDATE
+                 SET path = excluded.path, signature = excluded.signature, unavailable = 0
+                 ON CONFLICT(path) DO UPDATE
+                 SET id = excluded.id, signature = excluded.signature, unavailable = 0",
+                table.name()
+            );
+            for record in records {
+                sqlx::query(&query)
+                    .bind(&record.id)
+                    .bind(&record.path)
+                    .bind(&record.signature)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
+        for id in changed_entries {
+            sqlx::query("DELETE FROM dimensions WHERE entry_id = ?")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        tracing::info!(
+            "Saved {} new or changed titles and {} new or changed entries to database",
+            titles.len(),
+            entries.len()
+        );
+        Ok(())
     }
-    Ok(Some(id.to_owned()))
+}
+
+fn relative_path(library_path: &Path, path: &Path) -> Result<String> {
+    let relative = path.strip_prefix(library_path).map_err(|_| {
+        Error::Internal(format!(
+            "Path {} is not within library root {}",
+            path.display(),
+            library_path.display()
+        ))
+    })?;
+    Ok(relative.to_string_lossy().into_owned())
 }
 
 /// Mark database entries as unavailable if their files no longer exist
 /// This is called after scan completes to detect missing files
 pub(super) async fn mark_unavailable(library: &Library) -> Result<()> {
-    use std::collections::HashSet;
-
-    const CHUNK_SIZE: usize = 500; // Well under SQLite's 999 limit
-
     let all_titles = library.all_titles();
-    let found_title_ids: HashSet<String> =
-        all_titles.iter().map(|title| title.id.clone()).collect();
-    let found_entry_ids: HashSet<String> = all_titles
+    let title_ids: HashSet<&str> = all_titles.iter().map(|title| title.id.as_str()).collect();
+    // Entries beneath removed titles are absent here, so they are marked too.
+    let entry_ids: HashSet<&str> = all_titles
         .iter()
-        .flat_map(|title| title.entries.iter().map(|entry| entry.id.clone()))
+        .flat_map(|title| title.entries.iter().map(|entry| entry.id.as_str()))
         .collect();
 
     let mut tx = library.storage.pool().begin().await?;
-
-    // 1. Find and mark missing titles as unavailable
-    let db_titles: Vec<String> = sqlx::query_scalar("SELECT id FROM titles WHERE unavailable = 0")
-        .fetch_all(&mut *tx)
-        .await?;
-    let missing_titles: Vec<&String> = db_titles
-        .iter()
-        .filter(|id| !found_title_ids.contains(*id))
-        .collect();
-
-    for chunk in missing_titles.chunks(CHUNK_SIZE) {
-        batch_update_unavailable(&mut tx, "titles", chunk, 1).await?;
+    for (table, label, found) in [
+        (IdTable::Titles, "titles", &title_ids),
+        (IdTable::Entries, "entries", &entry_ids),
+    ] {
+        let query = format!("SELECT id, unavailable FROM {}", table.name());
+        let rows: Vec<(String, i64)> = sqlx::query_as(&query).fetch_all(&mut *tx).await?;
+        let mut missing = Vec::new();
+        let mut restored = Vec::new();
+        for (id, unavailable) in &rows {
+            match (found.contains(id.as_str()), *unavailable != 0) {
+                (false, false) => missing.push(id.as_str()),
+                (true, true) => restored.push(id.as_str()),
+                _ => {}
+            }
+        }
+        update_unavailable(&mut tx, table, &missing, 1).await?;
+        update_unavailable(&mut tx, table, &restored, 0).await?;
+        if !missing.is_empty() {
+            tracing::info!("Marked {} {} as unavailable", missing.len(), label);
+        }
+        if !restored.is_empty() {
+            tracing::info!("Restored {} {} as available", restored.len(), label);
+        }
     }
-
-    // 2. Mark missing entries, including entries beneath removed titles.
-    let db_entries: Vec<String> = sqlx::query_scalar("SELECT id FROM ids WHERE unavailable = 0")
-        .fetch_all(&mut *tx)
-        .await?;
-    let missing_entries: Vec<&String> = db_entries
-        .iter()
-        .filter(|id| !found_entry_ids.contains(*id))
-        .collect();
-
-    for chunk in missing_entries.chunks(CHUNK_SIZE) {
-        batch_update_unavailable(&mut tx, "ids", chunk, 1).await?;
-    }
-
-    // 3. Restore previously unavailable titles that are now found
-    let unavailable_titles: Vec<String> =
-        sqlx::query_scalar::<_, String>("SELECT id FROM titles WHERE unavailable = 1")
-            .fetch_all(&mut *tx)
-            .await?;
-
-    let restored_titles: Vec<&String> = unavailable_titles
-        .iter()
-        .filter(|id| found_title_ids.contains(*id))
-        .collect();
-
-    for chunk in restored_titles.chunks(CHUNK_SIZE) {
-        batch_update_unavailable(&mut tx, "titles", chunk, 0).await?;
-    }
-
-    // 4. Restore previously unavailable entries that are now found
-    let unavailable_entries: Vec<String> =
-        sqlx::query_scalar::<_, String>("SELECT id FROM ids WHERE unavailable = 1")
-            .fetch_all(&mut *tx)
-            .await?;
-
-    let restored_entries: Vec<&String> = unavailable_entries
-        .iter()
-        .filter(|id| found_entry_ids.contains(*id))
-        .collect();
-
-    for chunk in restored_entries.chunks(CHUNK_SIZE) {
-        batch_update_unavailable(&mut tx, "ids", chunk, 0).await?;
-    }
-
-    // Log what we did
-    if !missing_titles.is_empty() {
-        tracing::info!("Marked {} titles as unavailable", missing_titles.len());
-    }
-    if !missing_entries.is_empty() {
-        tracing::info!("Marked {} entries as unavailable", missing_entries.len());
-    }
-    if !restored_titles.is_empty() {
-        tracing::info!("Restored {} titles as available", restored_titles.len());
-    }
-    if !restored_entries.is_empty() {
-        tracing::info!("Restored {} entries as available", restored_entries.len());
-    }
-
     tx.commit().await?;
     Ok(())
 }
 
-/// Helper: batch UPDATE with IN clause
-/// Chunks are handled by caller to respect SQLite's parameter limit
-async fn batch_update_unavailable(
+async fn update_unavailable(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-    table: &str,
-    ids: &[&String],
+    table: IdTable,
+    ids: &[&str],
     unavailable: i32,
 ) -> Result<()> {
-    if ids.is_empty() {
-        return Ok(());
-    }
+    const CHUNK_SIZE: usize = 500; // Well under SQLite's 999 limit
 
-    let placeholders = ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
-    let query_str = format!(
-        "UPDATE {} SET unavailable = {} WHERE id IN ({})",
-        table, unavailable, placeholders
-    );
-
-    let mut query = sqlx::query(&query_str);
-    for id in ids {
-        query = query.bind(*id);
+    for chunk in ids.chunks(CHUNK_SIZE) {
+        let placeholders = vec!["?"; chunk.len()].join(",");
+        let query_str = format!(
+            "UPDATE {} SET unavailable = {} WHERE id IN ({})",
+            table.name(),
+            unavailable,
+            placeholders
+        );
+        let mut query = sqlx::query(&query_str);
+        for id in chunk {
+            query = query.bind(*id);
+        }
+        query.execute(&mut **tx).await?;
     }
-    query.execute(&mut **tx).await?;
     Ok(())
 }
 

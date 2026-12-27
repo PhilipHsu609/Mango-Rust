@@ -10,10 +10,7 @@ use super::media::join_base_url;
 use crate::{
     error::Result,
     library::{
-        ordering::{
-            compare_title_keys, sort_entries, EntryOrdering, SortOptions, TitleNameOrder,
-            TitleSortKey,
-        },
+        ordering::{compare_title_keys, sort_entries, EntryOrdering, SortOptions, TitleSortKey},
         reading::{entry_progress_fraction, title_progress_fraction},
         Entry, SortMethod,
     },
@@ -76,7 +73,6 @@ pub async fn get_library(
                     method: sort_method,
                     ascending: true,
                 },
-                TitleNameOrder::Numeric,
             )
         },
     );
@@ -424,7 +420,6 @@ pub(super) async fn mango_title_response(
                     method: sort_method,
                     ascending: true,
                 },
-                TitleNameOrder::Numeric,
             )
         },
     );

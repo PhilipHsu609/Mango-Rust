@@ -6,14 +6,14 @@ use crate::error::Result;
 use super::{record::default_comment, TitleInfo};
 
 pub(super) async fn load(directory: &Path) -> Result<TitleInfo> {
-    let content = match tokio::fs::read_to_string(directory.join("info.json")).await {
+    let content = match tokio::fs::read(directory.join("info.json")).await {
         Ok(content) => content,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Ok(TitleInfo::default());
         }
         Err(error) => return Err(error.into()),
     };
-    let mut info: TitleInfo = match serde_json::from_str(&content) {
+    let mut info: TitleInfo = match serde_json::from_slice(&content) {
         Ok(info) => info,
         Err(error) => {
             set_aside(directory, &error).await?;

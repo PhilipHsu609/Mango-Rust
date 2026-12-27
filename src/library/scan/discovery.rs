@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 use super::filesystem::{dir_signature, file_signature, filesystem_ctime};
 use crate::error::Result;
+use crate::library::ordering::{compare_numerically, ChapterSorter};
 use crate::library::{media, Entry, Title};
 
 /// Create a new Title by scanning a directory
@@ -60,7 +61,8 @@ pub(super) async fn title_from_directory(
     let mut entries = Vec::new();
     for (entry_path, task) in entry_tasks {
         match task.await {
-            Ok(Ok(entry)) => entries.push(entry),
+            Ok(Ok(entry)) if entry.pages > 0 || entry.err_msg.is_some() => entries.push(entry),
+            Ok(Ok(_)) => {}
             Ok(Err(error)) => issues.push((entry_path, error.to_string())),
             Err(error) => {
                 issues.push((entry_path, format!("Entry processing task failed: {error}")))
@@ -94,8 +96,19 @@ pub(super) async fn title_from_directory(
         }
     }
 
-    entries.sort_by(|a, b| natord::compare(&a.title, &b.title));
-    nested_titles.sort_by(|a, b| natord::compare(&a.title, &b.title));
+    // Names that compare equal ("1" and "01") would otherwise keep the arbitrary
+    // directory order.
+    let names: Vec<&str> = entries.iter().map(|entry| entry.title.as_str()).collect();
+    let sorter = ChapterSorter::new(&names);
+    entries.sort_by(|a, b| {
+        sorter
+            .compare(&a.title, &b.title)
+            .then_with(|| compare_numerically(&a.title, &b.title))
+            .then_with(|| a.path.cmp(&b.path))
+    });
+    nested_titles.sort_by(|a, b| {
+        compare_numerically(&a.title, &b.title).then_with(|| a.title.cmp(&b.title))
+    });
     mtime = mtime.max(entries.iter().map(|entry| entry.mtime).max().unwrap_or(0));
 
     let signature = dir_signature(&path)?;
@@ -183,8 +196,10 @@ pub(super) async fn entry_from_directory(path: PathBuf) -> Result<Option<Entry>>
             image_paths.push(image_path);
         }
     }
-    image_paths
-        .sort_by(|left, right| natord::compare(&left.to_string_lossy(), &right.to_string_lossy()));
+    image_paths.sort_by(|left, right| {
+        compare_numerically(&left.to_string_lossy(), &right.to_string_lossy())
+            .then_with(|| left.cmp(right))
+    });
     if image_paths.is_empty() {
         return Ok(None);
     }
@@ -252,6 +267,39 @@ fn calculate_entry_signature(entry: &mut Entry) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::title_from_directory;
+
+    #[tokio::test]
+    async fn orders_pages_entries_and_titles_like_mango() {
+        let library = tempfile::tempdir().unwrap();
+        let root = library.path().join("Series");
+        for chapter in ["Vol.1 Ch.10", "Ch. 11", "Vol.1 Ch.9"] {
+            std::fs::create_dir_all(root.join(chapter)).unwrap();
+            for page in ["0100.jpg", "10.avif", "1.jxl", "2.svg", "3.apng"] {
+                std::fs::write(root.join(chapter).join(page), b"page").unwrap();
+            }
+        }
+        for volume in ["010", "2"] {
+            std::fs::create_dir_all(root.join(volume).join("Chapter")).unwrap();
+            std::fs::write(root.join(volume).join("Chapter/1.png"), b"page").unwrap();
+        }
+
+        let title = title_from_directory(root, &mut Vec::new()).await.unwrap();
+        let entries: Vec<_> = title.entries.iter().map(|entry| &entry.title).collect();
+        assert_eq!(entries, ["Vol.1 Ch.9", "Vol.1 Ch.10", "Ch. 11"]);
+        let nested: Vec<_> = title
+            .nested_titles
+            .iter()
+            .map(|title| &title.title)
+            .collect();
+        assert_eq!(nested, ["2", "010"]);
+        let entry = &title.entries[0];
+        assert_eq!(
+            entry.image_files,
+            ["1.jxl", "2.svg", "3.apng", "10.avif", "0100.jpg"]
+        );
+        // The reader falls back to default sizes for pages it cannot measure.
+        assert_eq!(crate::library::media::measure_pages(entry).await, [None; 5]);
+    }
 
     #[tokio::test]
     async fn scans_nested_titles_and_loose_image_entries() {

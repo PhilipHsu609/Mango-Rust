@@ -231,6 +231,25 @@ async fn missing_and_corrupt_metadata_allow_later_persisted_updates() {
     assert_eq!(std::fs::read_to_string(&backups[0]).unwrap(), "not json");
 }
 
+#[tokio::test]
+async fn metadata_with_invalid_utf8_is_set_aside() {
+    let directory = tempfile::tempdir().unwrap();
+    let content = b"{\"display_name\":\"caf\xe9\"}";
+    std::fs::write(directory.path().join("info.json"), content).unwrap();
+    let store = MetadataStore::new();
+    let info = store.read(directory.path()).await.unwrap();
+    assert_eq!(info.display_name, "");
+    store
+        .save_progress(directory.path(), "reader", "Chapter 1", 3)
+        .await
+        .unwrap();
+    let saved = MetadataStore::new().read(directory.path()).await.unwrap();
+    assert_eq!(saved.get_progress("reader", "Chapter 1"), Some(3));
+    let backups = malformed_backups(directory.path());
+    assert_eq!(backups.len(), 1);
+    assert_eq!(std::fs::read(&backups[0]).unwrap(), content);
+}
+
 fn malformed_backups(directory: &std::path::Path) -> Vec<std::path::PathBuf> {
     std::fs::read_dir(directory)
         .unwrap()

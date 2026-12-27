@@ -82,7 +82,9 @@ const EXTRACTABLE_ARCHIVE_EXTENSIONS: &[&str] = &["zip", "cbz", "rar", "cbr", "7
 const ALL_ARCHIVE_EXTENSIONS: &[&str] = &["zip", "cbz", "rar", "cbr", "7z", "cb7", "tar", "cbt"];
 
 /// Image formats available as reader pages.
-const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp"];
+const IMAGE_EXTENSIONS: &[&str] = &[
+    "jpg", "jpeg", "png", "gif", "webp", "bmp", "apng", "avif", "jxl", "svg",
+];
 
 /// Check whether an archive can be decoded.
 pub(super) fn is_archive(path: &Path) -> bool {
