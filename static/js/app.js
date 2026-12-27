@@ -22,12 +22,27 @@ const send = async (method, url, body) => {
 (() => {
 	const $ = id => document.getElementById(id);
 
-	/** Fill a sheet with an HTML fragment from the server and open it. */
+	/** The newest request for the content of each sheet. */
+	const requested = new Map();
+	/**
+	 * Fill a sheet with an HTML fragment from the server and open it. Resolves to
+	 * whether it did: when other content was requested meanwhile, nothing happens.
+	 */
 	const openWith = async (dialog, url) => {
-		const response = await fetch(url);
-		if (!response.ok || response.redirected) throw new Error(`Could not load ${url}`);
-		dialog.querySelector('[data-content]').innerHTML = await response.text();
+		const request = Symbol(url);
+		requested.set(dialog, request);
+		try {
+			const response = await fetch(url);
+			if (!response.ok || response.redirected) throw new Error(`Could not load ${url}`);
+			const content = await response.text();
+			if (requested.get(dialog) !== request) return false;
+			dialog.querySelector('[data-content]').innerHTML = content;
+		} catch (error) {
+			if (requested.get(dialog) !== request) return false;
+			throw error;
+		}
 		openSheet(dialog);
+		return true;
 	};
 
 	// ---------- every page ----------
@@ -83,6 +98,7 @@ const send = async (method, url, body) => {
 	const showTitle = async () => {
 		const id = titleInAddress();
 		if (!id) {
+			requested.delete(titleSheet);
 			if (titleSheet.open) titleSheet.close();
 			return;
 		}
@@ -97,7 +113,10 @@ const send = async (method, url, body) => {
 			const link = event.target.closest('a[data-title-sheet]');
 			if (!link || event.metaKey || event.ctrlKey || event.shiftKey || titleSheet.contains(link)) return;
 			event.preventDefault();
-			history.pushState({ titleSheet: true }, '', `#title=${encodeURIComponent(link.dataset.titleSheet)}`);
+			const address = `#title=${encodeURIComponent(link.dataset.titleSheet)}`;
+			// While another title is still loading, this one takes its place.
+			if (titleInAddress()) history.replaceState(history.state, '', address);
+			else history.pushState({ titleSheet: true }, '', address);
 			showTitle();
 		});
 		titleSheet.addEventListener('close', () => {
@@ -128,7 +147,10 @@ const send = async (method, url, body) => {
 			});
 			options.querySelector('.sheet-body').scrollTop = 0;
 		};
-		/** Run a change with its button disabled, and report a failure in the sheet. */
+		/**
+		 * Run a change with its button disabled, and report a failure in the sheet,
+		 * unless the sheet shows something else by then.
+		 */
 		const attempt = async (button, action) => {
 			button.disabled = true;
 			message('');
@@ -136,14 +158,18 @@ const send = async (method, url, body) => {
 				await action();
 			} catch (error) {
 				button.disabled = false;
-				message(error.message);
+				if (button.isConnected) message(error.message);
 			}
 		};
 
-		let deletion = null;
-		const askDelete = async url => {
+		const askDelete = async button => {
+			const url = button.dataset.delete;
 			const preview = await send('GET', url);
-			deletion = `${url}?${new URLSearchParams({ size: preview.size_bytes, mtime_ns: preview.mtime_ns })}`;
+			// The sheet was closed, or shows another entry or section by now.
+			if (!options.open || !button.checkVisibility()) return;
+			// Kept on the button, so it always belongs to the entry shown with it.
+			options.querySelector('[data-delete-confirm]').dataset.deleteConfirm =
+				`${url}?${new URLSearchParams({ size: preview.size_bytes, mtime_ns: preview.mtime_ns })}`;
 			options.querySelector('[data-delete-size]').textContent = preview.size_label;
 			options.querySelector('[data-delete-last]').hidden = !preview.removes_title;
 			show('delete');
@@ -152,7 +178,7 @@ const send = async (method, url, body) => {
 		const confirmDelete = async button => {
 			button.textContent = 'Deleting…';
 			try {
-				const result = await send('DELETE', deletion);
+				const result = await send('DELETE', button.dataset.deleteConfirm);
 				if (result.warnings.length) window.alert(result.warnings.join('\n'));
 				if (result.removes_title && document.querySelector('[data-title-page]')) location.replace(result.redirect);
 				else location.reload();
@@ -171,7 +197,8 @@ const send = async (method, url, body) => {
 			if (!button) return;
 			const { dataset } = button;
 			if (dataset.options) {
-				openWith(options, dataset.options).then(() => {
+				openWith(options, dataset.options).then(opened => {
+					if (!opened) return;
 					// On the title's own page its link would lead nowhere.
 					const page = document.querySelector('[data-title-page]')?.dataset.titlePage;
 					const link = options.querySelector('[data-title-link]');
@@ -186,7 +213,7 @@ const send = async (method, url, body) => {
 				show(dataset.show);
 			} else if (dataset.delete) {
 				attempt(button, async () => {
-					await askDelete(dataset.delete);
+					await askDelete(button);
 					button.disabled = false;
 				});
 			} else if ('deleteConfirm' in dataset) {
