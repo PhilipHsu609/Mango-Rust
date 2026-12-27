@@ -1,10 +1,11 @@
 use axum::{
     extract::{Multipart, Path, Query, State},
-    http::{header, StatusCode},
+    http::{header, HeaderValue, StatusCode},
     response::IntoResponse,
     Json,
 };
 use serde::{Deserialize, Serialize};
+use tower_http::services::ServeFile;
 
 use super::{api_failure, success_response};
 use crate::{auth::AdminOnly, error::Result, library::media, AppState};
@@ -166,32 +167,35 @@ pub async fn download_entry(
     State(state): State<AppState>,
     Path((title_id, entry_id)): Path<(String, String)>,
     _username: crate::auth::Username,
+    request: axum::extract::Request,
 ) -> axum::response::Response {
-    let lib = state.library.load();
+    let lib = state.library.load_full();
     let Some(entry) = lib.get_entry(&title_id, &entry_id) else {
         return (StatusCode::NOT_FOUND, "Nil assertion failed").into_response();
     };
-    let file_data = match tokio::fs::read(&entry.path).await {
-        Ok(data) => data,
+    if !entry.path.is_file() {
+        return (StatusCode::NOT_FOUND, "The entry is not a file").into_response();
+    }
+
+    // Archives can be larger than the memory, so they are sent piece by piece.
+    let mut response = match ServeFile::new(&entry.path).try_call(request).await {
+        Ok(response) => response.map(axum::body::Body::new),
         Err(error) => return (StatusCode::NOT_FOUND, error.to_string()).into_response(),
     };
-
-    let mime_type = archive_mime_type(&entry.path);
     let filename = entry
         .path
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("download");
-    let content_disposition = format!("attachment; filename=\"{}\"", filename);
-
-    (
-        [
-            (header::CONTENT_TYPE, mime_type),
-            (header::CONTENT_DISPOSITION, content_disposition.as_str()),
-        ],
-        file_data,
-    )
-        .into_response()
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static(archive_mime_type(&entry.path)),
+    );
+    if let Ok(disposition) = format!("attachment; filename=\"{filename}\"").parse() {
+        headers.insert(header::CONTENT_DISPOSITION, disposition);
+    }
+    response
 }
 
 /// MIME type of an archive, from its extension
@@ -440,6 +444,9 @@ pub struct CoverUploadQuery {
     eid: Option<String>,
 }
 
+/// Covers are held in memory while they are checked.
+pub const MAX_COVER_BYTES: usize = 32 * 1024 * 1024;
+
 /// POST /api/admin/upload/cover - Upload custom cover image
 #[utoipa::path(post, path = "/api/admin/upload/cover", tag = "admin", summary = "Upload cover", params(("tid" = String, Query, description = "Title identifier"), ("eid" = Option<String>, Query, description = "Entry identifier; omit to set the title cover")), responses((status = 200, description = "Cover uploaded")))]
 pub async fn upload_cover(
@@ -449,9 +456,7 @@ pub async fn upload_cover(
     mut multipart: Multipart,
 ) -> axum::response::Response {
     let result: Result<()> = async {
-        use tokio::io::AsyncWriteExt;
-
-        let mut field = loop {
+        let field = loop {
             match multipart.next_field().await.map_err(|error| {
                 crate::error::Error::BadRequest(format!("Failed to parse multipart: {error}"))
             })? {
@@ -484,6 +489,19 @@ pub async fn upload_cover(
                 )
             })?;
 
+        let image = field.bytes().await.map_err(|error| {
+            crate::error::Error::BadRequest(format!(
+                "Failed to read file: {}. Images can have up to {} MB",
+                error.body_text(),
+                MAX_COVER_BYTES >> 20
+            ))
+        })?;
+        if !guess_mime_type(&image).starts_with("image/") {
+            return Err(crate::error::Error::BadRequest(
+                "The uploaded file is not an image".to_string(),
+            ));
+        }
+
         let (title_path, entry_title) = {
             let lib = state.library.load();
             let title = lib.get_title(&query.tid).ok_or_else(|| {
@@ -506,22 +524,7 @@ pub async fn upload_cover(
         let upload_dir = state.config.upload_path.join("img");
         tokio::fs::create_dir_all(&upload_dir).await?;
         let stored_name = format!("{}.{}", uuid::Uuid::new_v4().simple(), extension);
-        let destination = upload_dir.join(&stored_name);
-        let mut output = tokio::fs::File::create(&destination).await?;
-        let write_result: Result<()> = async {
-            while let Some(chunk) = field.chunk().await.map_err(|error| {
-                crate::error::Error::BadRequest(format!("Failed to read file: {error}"))
-            })? {
-                output.write_all(&chunk).await?;
-            }
-            Ok(())
-        }
-        .await;
-        drop(output);
-        if let Err(error) = write_result {
-            let _ = tokio::fs::remove_file(&destination).await;
-            return Err(error);
-        }
+        tokio::fs::write(upload_dir.join(&stored_name), image).await?;
 
         let url = format!("/uploads/img/{stored_name}");
         state

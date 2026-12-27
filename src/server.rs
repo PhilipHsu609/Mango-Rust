@@ -396,7 +396,8 @@ pub async fn run(config: Config) -> Result<()> {
         )
         .route(
             "/api/admin/upload/cover",
-            post(media::upload_cover).layer(axum::extract::DefaultBodyLimit::disable()),
+            post(media::upload_cover)
+                .layer(axum::extract::DefaultBodyLimit::max(media::MAX_COVER_BYTES)),
         )
         // Bulk progress API
         .route(

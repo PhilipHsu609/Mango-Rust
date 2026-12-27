@@ -87,6 +87,16 @@ describe('Title metadata API', () => {
         '<svg xmlns="http://www.w3.org/2000/svg"><title>title cover</title></svg>',
         '<svg xmlns="http://www.w3.org/2000/svg"><title>entry cover</title></svg>',
       ];
+      const uploadUrl = `${server.url}/api/admin/upload/cover?tid=${encodeURIComponent(title.id)}`;
+      for (const [file, error] of [
+        [new Blob(['<html><script>alert(1)</script></html>']), 'not an image'],
+        [new Blob([new Uint8Array(33 * 1024 * 1024)]), 'up to 32 MB'],
+      ] as const) {
+        const form = new FormData();
+        form.append('file', file, 'cover.png');
+        const refusedUpload = await fetch(uploadUrl, { method: 'POST', headers: { Cookie: cookie }, body: form });
+        expect(await refusedUpload.json()).toMatchObject({ success: false, error: expect.stringContaining(error) });
+      }
       for (const [index, image] of images.entries()) {
         const form = new FormData();
         form.append('file', new Blob([image], { type: 'image/svg+xml' }), 'cover.svg');

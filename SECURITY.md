@@ -2,7 +2,7 @@
 
 This file describes what Mango-Rust protects, against whom, how well it does so today, and what to improve next.
 
-State: 2026-12-27, with the login and cross-site fixes that follow v0.2.15. Evidence is marked **tested** (reproduced on a local server) or **code** (found by reading the source).
+State: 2026-12-27, v0.2.17 with the memory limits that follow it. Evidence is marked **tested** (reproduced on a local server) or **code** (found by reading the source).
 
 ## Reporting a vulnerability
 
@@ -55,6 +55,8 @@ flowchart LR
 - The proxy login header is believed only from the addresses in `auth_proxy_addresses`; Mango does not start without them (**tested**).
 - Templates escape names; SQL uses bound parameters; the app's own code has no `unsafe`.
 - Pages and covers are looked up by ID. No file path is taken from a request, and archives are never unpacked to disk.
+- Memory use has limits (**tested**). A page may unpack to 128 MB at most, so a crafted 0.7 MB archive is refused instead of filling 700 MB. Images decoded at the same time share 512 MB. Books are sent piece by piece, whatever their size.
+- Uploaded covers can have up to 32 MB and must contain an image (**tested**).
 - SVG files are served with a policy that blocks scripts.
 - Deleting a file needs its current size and modification time, never follows a link to its target, and is logged with the admin's name.
 - Release images carry a build provenance attestation.
@@ -67,7 +69,6 @@ No serious weakness is known.
 
 | # | Weakness | Evidence | Fix |
 |---|---|---|---|
-| M1 | **Large files exhaust memory.** Pages are unpacked without a limit, and downloads are read completely into memory | **tested**: a 0.7 MB archive used 800 MB; a 500 MB download used 517 MB | Limit the size of a page; stream downloads |
 | M7 | **The database is readable by every account on the host** (mode 644), including the tokens | **tested** | Create it with mode 600; store only hashes of tokens |
 | M8 | **The container runs as root**, so a flaw in an archive or image parser gets root in the container | **code** | Run as an unprivileged user; document a read-only root file system |
 
@@ -78,7 +79,6 @@ No serious weakness is known.
 | L1 | No `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options` or `Referrer-Policy` | **tested** | Add them; a strict policy needs the inline theme scripts moved or hashed |
 | L2 | The first admin password stays in the log | **code** | Force a change at first login |
 | L3 | Passwords need only 6 characters, and only ASCII is allowed | **code** | Require 10 for new passwords; allow Unicode |
-| L4 | Cover uploads have no size limit and are checked by file extension only (admins only) | **code** | Limit the size; check the content |
 | L5 | Links inside the library are followed, so whoever can write there can make Mango serve any file it can read | **code** | Accept as documented, or refuse links that leave the library |
 | L6 | Known advisories in dependencies, see below | OSV database | Update; check in CI |
 | L7 | Base image `alpine:latest` and most GitHub Actions are not pinned to a fixed version | **code** | Pin them; let Dependabot update them |
@@ -98,12 +98,11 @@ OSV lists 15 advisories for `Cargo.lock` and none for the npm packages. We found
 
 ## Order of work
 
-1. **Resource limits:** M1, L4.
-2. **Container and files:** M7, M8, L7.
-3. **Automation:** L6, with `cargo audit` and Dependabot in CI.
-4. **The rest:** L1, L2, L3, L5.
+1. **Container and files:** M7, M8, L7.
+2. **Automation:** L6, with `cargo audit` and Dependabot in CI.
+3. **The rest:** L1, L2, L3, L5.
 
-Done: H1, H2, H3, H5, M3 and M6 (login and sessions), H4, M2, M4 and M5 (cross-site requests). Numbers are not reused.
+Done: H1, H2, H3, H5, M3 and M6 (login and sessions), H4, M2, M4 and M5 (cross-site requests), M1 and L4 (memory). Numbers are not reused.
 
 Each fix needs a test that fails without it. Update this file in the same change.
 
@@ -127,4 +126,4 @@ Each fix needs a test that fails without it. Update this file in the same change
 - Admins can delete library files and lock out other users.
 - Every reader can download the whole library.
 - Anyone with access to the host, the proxy or the data folder controls Mango.
-- Nothing protects against overload from many well-behaved requests at once.
+- Nothing protects against overload from many well-behaved requests at once. A logged-in user can still use a lot of memory by asking for many pages of the largest allowed size.
