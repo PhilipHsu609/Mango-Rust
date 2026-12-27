@@ -100,8 +100,13 @@ describe('Title metadata API', () => {
         expect(detailResponse.status).toBe(200);
         const detail: CatalogTitle = await detailResponse.json();
         const coverUrl = index === 0 ? detail.cover_url : detail.entries.find((candidate) => candidate.id === entry.id)!.cover_url;
-        const imageResponse = await fetch(new URL(coverUrl, server.url));
+        const imageUrl = new URL(coverUrl, server.url);
+        const refused = await fetch(imageUrl, { redirect: 'manual' });
+        expect(refused.status).toBe(303);
+        expect(refused.headers.get('location')).toBe('/login');
+        const imageResponse = await fetch(imageUrl, { headers: { Cookie: cookie } });
         expect(imageResponse.status).toBe(200);
+        expect(imageResponse.headers.get('content-security-policy')).toMatch(/^sandbox; default-src 'none';/);
         expect(await imageResponse.text()).toBe(image);
         if (index === 1) {
           const feed = await fetch(`${server.url}/opds/book/${encodeURIComponent(title.id)}`, { headers: { Cookie: cookie } });

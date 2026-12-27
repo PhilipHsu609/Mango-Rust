@@ -192,7 +192,7 @@ fn is_public_path(path: &str) -> bool {
         || path.starts_with("/img/")
         || path.starts_with("/css/")
         || path.starts_with("/js/")
-        || path.starts_with("/uploads/")
+        || matches!(path, "/favicon.ico" | "/robots.txt" | "/manifest.json")
 }
 
 /// Verify HTTP Basic Auth credentials and return the username and session token.
