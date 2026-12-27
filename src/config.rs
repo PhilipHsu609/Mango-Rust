@@ -16,7 +16,7 @@ pub struct Config {
     /// Base URL path (default: /)
     pub base_url: String,
 
-    /// Session secret for cookie signing
+    /// Mango key without effect: sessions are random IDs stored in the database
     pub session_secret: String,
 
     /// Path to manga library directory
@@ -25,7 +25,7 @@ pub struct Config {
     /// Path to SQLite database
     pub db_path: PathBuf,
 
-    /// Path to queue database (for downloads - Tier 3)
+    /// Mango key without effect: there is no download queue
     pub queue_db_path: PathBuf,
 
     /// Library scan interval in minutes (0 = manual only)
@@ -40,22 +40,22 @@ pub struct Config {
     /// Path for uploaded files
     pub upload_path: PathBuf,
 
-    /// Path to plugins directory (Tier 3)
+    /// Mango key without effect: there are no plugins
     pub plugin_path: PathBuf,
 
-    /// Download timeout in seconds
+    /// Mango key without effect: there are no downloads
     pub download_timeout_seconds: u64,
 
-    /// Path to library cache file (Tier 3 performance)
+    /// Path to library cache file
     pub library_cache_path: PathBuf,
 
-    /// Enable library caching (Tier 3)
+    /// Save scanned libraries to the library cache file and load it at startup
     pub cache_enabled: bool,
 
-    /// Cache size in megabytes
+    /// Mango key without effect: there is no in-memory cache
     pub cache_size_mbs: usize,
 
-    /// Enable cache logging
+    /// Mango key without effect: there is no in-memory cache
     pub cache_log_enabled: bool,
 
     /// Disable login requirement (use with default_username)
@@ -67,7 +67,7 @@ pub struct Config {
     /// Header name for auth proxy support
     pub auth_proxy_header_name: String,
 
-    /// Plugin update interval in hours (Tier 3)
+    /// Mango key without effect: there are no plugins
     pub plugin_update_interval_hours: u32,
 }
 

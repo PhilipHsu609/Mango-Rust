@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arc_swap::ArcSwap;
-use tokio::sync::Mutex;
 
 use super::entry::Entry;
 use super::ordering::{sort_snapshot_titles, SortMethod, SortOptions};
@@ -22,8 +21,8 @@ pub struct Library {
     /// Database storage for ID persistence
     pub(super) storage: Storage,
 
-    /// Cache for sorted lists and library data
-    pub(super) cache: Arc<Mutex<super::cache::Cache>>,
+    /// Persistent library cache file
+    pub(super) cache: super::cache::Cache,
 
     /// Shared metadata persistence and immutable snapshots
     pub(super) metadata: Arc<super::metadata::MetadataStore>,
@@ -39,7 +38,7 @@ impl Library {
             path,
             titles: Arc::new(HashMap::new()),
             storage,
-            cache: Arc::new(Mutex::new(super::cache::Cache::new(config))),
+            cache: super::cache::Cache::new(config),
             metadata: Arc::new(super::metadata::MetadataStore::new()),
             storage_report: None,
         }
@@ -57,11 +56,8 @@ impl Library {
                 .await? as usize;
 
         // Try to load from cache
-        let cache = self.cache.lock().await;
-        match cache.load_library(&self.path, db_title_count).await? {
+        match self.cache.load_library(&self.path, db_title_count).await? {
             Some(cached_data) => {
-                drop(cache); // Release lock before modifying self.titles
-
                 self.titles = Arc::new(
                     cached_data
                         .titles
@@ -108,65 +104,6 @@ impl Library {
         sort_snapshot_titles(&mut titles, SortOptions { method, ascending });
 
         titles
-    }
-
-    /// Get all titles sorted by specified method with caching
-    /// This version uses cache when username is provided
-    pub async fn get_titles_sorted_cached(
-        &self,
-        username: &str,
-        method: SortMethod,
-        ascending: bool,
-    ) -> Vec<&Title> {
-        // Generate cache key signature from current title IDs
-        let mut all_title_ids: Vec<String> = self.titles.keys().cloned().collect();
-        all_title_ids.sort(); // Consistent ordering for cache key
-
-        let sort_method_str = match method {
-            SortMethod::Name => "name",
-            SortMethod::TimeModified => "modified",
-            SortMethod::TimeAdded => "added",
-            SortMethod::Progress => "progress",
-            SortMethod::Auto => "auto",
-        };
-
-        // Acquire lock for entire cache operation (check-compute-store)
-        // This prevents TOCTOU race condition where another thread could invalidate
-        // the cache between our check and our write
-        let mut cache = self.cache.lock().await;
-        let cache_key = super::cache::key::sorted_titles_key(
-            username,
-            &all_title_ids,
-            sort_method_str,
-            ascending,
-        );
-
-        if let Some(cached_ids) = cache.get_sorted_titles(&cache_key) {
-            drop(cache); // Can drop early on cache hit
-
-            // Build result from cached IDs
-            let mut result = Vec::with_capacity(cached_ids.len());
-            for id in &cached_ids {
-                if let Some(title) = self.titles.get(id) {
-                    result.push(title.as_ref());
-                }
-            }
-            return result;
-        }
-
-        // Cache miss - compute sort while holding lock
-        // Sorting is fast (<1ms for 1000 titles), so lock contention is acceptable
-        // This ensures atomicity of check-compute-store operation
-        let sorted_titles = self.get_titles_sorted(method, ascending);
-
-        // Extract IDs in sorted order
-        let sorted_ids: Vec<String> = sorted_titles.iter().map(|t| t.id.clone()).collect();
-
-        // Store result (still holding lock)
-        cache.set_sorted_titles(cache_key, sorted_ids);
-        drop(cache);
-
-        sorted_titles
     }
 
     /// Get a title by ID, including descendants.
@@ -219,12 +156,8 @@ impl Library {
         self.storage_report.as_ref().map(Arc::clone)
     }
 
-    /// Invalidate progress-dependent title sorting for a user.
-    pub async fn invalidate_cache_for_progress(&self, username: &str) {
-        self.cache.lock().await.invalidate_progress(username);
-    }
-    /// Get cache reference for admin/debug access
-    pub fn cache(&self) -> &Mutex<super::cache::Cache> {
+    /// The persistent library cache file
+    pub fn cache(&self) -> &super::cache::Cache {
         &self.cache
     }
 

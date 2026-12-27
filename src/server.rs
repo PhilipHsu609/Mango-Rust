@@ -331,7 +331,6 @@ pub async fn run(config: Config) -> Result<()> {
         .route("/api/admin/scan_progress", get(maintenance::scan_progress))
         .route("/api/admin/storage", get(storage::get_storage))
         // Cache API routes
-        .route("/api/cache/clear", post(cache::cache_clear_api))
         .route(
             "/api/cache/save-library",
             post(cache::cache_save_library_api),
@@ -340,7 +339,6 @@ pub async fn run(config: Config) -> Result<()> {
             "/api/cache/load-library",
             post(cache::cache_load_library_api),
         )
-        .route("/api/cache/invalidate", post(cache::cache_invalidate_api))
         .route(
             "/api/admin/titles/missing",
             get(maintenance::get_missing_titles).delete(maintenance::delete_all_missing_titles),

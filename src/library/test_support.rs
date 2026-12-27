@@ -27,7 +27,7 @@ pub(crate) async fn scan_config(cache: bool) -> (tempfile::TempDir, Config, Stor
         download_timeout_seconds: 30,
         library_cache_path: temp.path().join("library-cache.bin"),
         cache_enabled: cache,
-        cache_size_mbs: if cache { 4 } else { 0 },
+        cache_size_mbs: 0,
         cache_log_enabled: false,
         disable_login: false,
         default_username: String::new(),

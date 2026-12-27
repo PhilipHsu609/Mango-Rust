@@ -346,7 +346,6 @@ async fn scan_inner(
                     pending_ids.entries.clear();
                 }
 
-                library.cache.lock().await.clear();
                 library.titles = Arc::new(partial.clone());
                 publisher.store(Arc::new(library.clone()));
                 published_roots = completed_roots;
@@ -398,7 +397,6 @@ async fn scan_inner(
         scan_issues,
     )));
     if let Some(publisher) = publisher {
-        library.cache.lock().await.clear();
         publisher.store(Arc::new(library.clone()));
     }
 
@@ -411,32 +409,11 @@ async fn scan_inner(
     );
 
     // Save before the caller releases `SCAN_LOCK`, so saves cannot land out of order.
-    save_to_cache(library).await;
+    if let Err(e) = library.cache.save_library(library).await {
+        tracing::warn!("Failed to save library cache: {}", e);
+    }
 
     Ok(())
-}
-
-/// Save the scanned library to the persistent cache file; failures only log.
-async fn save_to_cache(library: &Library) {
-    let file_manager = {
-        let cache = library.cache.lock().await;
-        if cache.stats().size_limit == 0 {
-            return;
-        }
-        cache.file_manager()
-    };
-    let report = library.storage_report();
-    let issues = report
-        .as_ref()
-        .map(|report| report.issues.as_slice())
-        .unwrap_or_default();
-    match file_manager
-        .save_shared(&library.path, &library.titles, issues)
-        .await
-    {
-        Ok(_) => tracing::info!("Library cache saved successfully"),
-        Err(e) => tracing::warn!("Failed to save library cache: {}", e),
-    }
 }
 
 /// Scan a replacement for the published library, publishing completed roots as
