@@ -10,7 +10,10 @@ use axum::{
     Router,
 };
 use std::sync::Arc;
-use tower_http::{services::ServeDir, trace::TraceLayer};
+use tower_http::{
+    services::{ServeDir, ServeFile},
+    trace::TraceLayer,
+};
 use tower_sessions::{Expiry, Session, SessionManagerLayer};
 use tower_sessions_sqlx_store::SqliteStore;
 use utoipa::OpenApi;
@@ -297,8 +300,18 @@ pub async fn run(config: Config) -> Result<()> {
         .route("/api/login", post(api_login))
         // Static files (no auth required)
         .nest_service("/static", ServeDir::new("static"))
-        .nest_service("/uploads", ServeDir::new(config.upload_path.clone()))
+        .route_service("/favicon.ico", ServeFile::new("static/favicon.ico"))
+        .route_service("/robots.txt", ServeFile::new("static/robots.txt"))
+        .route_service("/manifest.json", ServeFile::new("static/manifest.json"))
         // Protected routes (auth required)
+        .nest_service(
+            "/uploads",
+            tower::ServiceBuilder::new()
+                .layer(middleware::map_response(|response: Response<_>| async {
+                    media::forbid_svg_scripts(response)
+                }))
+                .service(ServeDir::new(config.upload_path.clone())),
+        )
         .route("/", get(home))
         .route("/library", get(library_page))
         .route("/library/entries", get(search_entries))

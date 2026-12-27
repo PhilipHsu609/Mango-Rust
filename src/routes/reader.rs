@@ -8,10 +8,11 @@ use crate::{
     auth::Username,
     error::{Error, Result},
     library::{
-        ordering::{sort_entries, EntryOrdering, SortOptions},
+        ordering::{EntryOrdering, SortOptions},
         Entry, SortMethod, Title, TitleInfo,
     },
     routes::{
+        api::catalog::sorted_entries,
         cards::{title_name, EntryCard},
         presentation::render_error,
     },
@@ -55,17 +56,9 @@ async fn ordered_entries<'a>(
         .get_sort_by(username)
         .map(|(method, ascending)| (SortMethod::parse(&method), ascending))
         .unwrap_or((SortMethod::Auto, true));
-    let mut ordered_entries = Vec::with_capacity(title.entries.len());
-    for item in &title.entries {
-        let sort_title = state
-            .storage
-            .get_entry_sort_title(&item.id)
-            .await?
-            .unwrap_or_else(|| item.title.clone());
-        ordered_entries.push((item, sort_title));
-    }
-    sort_entries(
-        &mut ordered_entries,
+    sorted_entries(
+        &state.storage,
+        title,
         info,
         username,
         SortOptions {
@@ -73,8 +66,8 @@ async fn ordered_entries<'a>(
             ascending,
         },
         EntryOrdering::Reader,
-    );
-    Ok(ordered_entries)
+    )
+    .await
 }
 
 /// Entries to offer after the current one: the ones that follow it first, so a

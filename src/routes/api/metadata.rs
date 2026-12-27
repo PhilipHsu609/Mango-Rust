@@ -23,10 +23,7 @@ pub async fn get_sort_opt(
     let dir = if let Some(title_id) = query.tid {
         let lib = state.library.load();
         let Some(title) = lib.get_title(&title_id) else {
-            return Json(serde_json::json!({
-                "success": false,
-                "error": "Nil assertion failed"
-            }));
+            return api_failure("Nil assertion failed".to_string());
         };
         title.path.clone()
     } else {
@@ -43,10 +40,7 @@ pub async fn get_sort_opt(
                 "ascend": ascend
             }))
         }
-        Err(error) => Json(serde_json::json!({
-            "success": false,
-            "error": error.to_string()
-        })),
+        Err(error) => api_failure(error.to_string()),
     }
 }
 
@@ -68,10 +62,7 @@ pub async fn update_sort_opt(
     let dir = if let Some(title_id) = request.tid.as_deref() {
         let lib = state.library.load();
         let Some(title) = lib.get_title(title_id) else {
-            return Json(serde_json::json!({
-                "success": false,
-                "error": "Nil assertion failed"
-            }));
+            return api_failure("Nil assertion failed".to_string());
         };
         title.path.clone()
     } else {
@@ -86,10 +77,7 @@ pub async fn update_sort_opt(
         .await
     {
         Ok(_) => Json(serde_json::json!({ "success": true })),
-        Err(error) => Json(serde_json::json!({
-            "success": false,
-            "error": error.to_string()
-        })),
+        Err(error) => api_failure(error.to_string()),
     }
 }
 
@@ -148,10 +136,7 @@ pub async fn update_display_name(
             tracing::info!("Updated display name for title {}", title_id);
             Json(serde_json::json!({ "success": true }))
         }
-        Err(error) => Json(serde_json::json!({
-            "success": false,
-            "error": error.to_string()
-        })),
+        Err(error) => api_failure(error.to_string()),
     }
 }
 
@@ -205,9 +190,6 @@ pub async fn update_sort_title(
 
     match result {
         Ok(()) => Json(serde_json::json!({ "success": true })),
-        Err(error) => Json(serde_json::json!({
-            "success": false,
-            "error": error.to_string()
-        })),
+        Err(error) => api_failure(error.to_string()),
     }
 }

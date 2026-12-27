@@ -381,4 +381,16 @@ describe('Auth API', () => {
       expect(response.status).toBe(401);
     });
   });
+
+  it.each([
+    ['/robots.txt', 'text/plain'],
+    ['/favicon.ico', 'image/x-icon'],
+    ['/manifest.json', 'application/json'],
+  ])('serves %s without login', async (path, type) => {
+    const response = await fetch(`${BASE_URL}${path}`, { redirect: 'manual' });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain(type);
+    const original = await fetch(`${BASE_URL}/static${path}`);
+    expect(await response.arrayBuffer()).toEqual(await original.arrayBuffer());
+  });
 });

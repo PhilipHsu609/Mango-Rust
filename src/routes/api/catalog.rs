@@ -6,15 +6,16 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::media::join_base_url;
+use super::{api_failure, media::join_base_url};
 use crate::{
     error::Result,
     library::{
         ordering::{compare_title_keys, sort_entries, EntryOrdering, SortOptions, TitleSortKey},
         reading::{entry_progress_fraction, title_progress_fraction},
-        Entry, SortMethod,
+        Entry, SortMethod, Title, TitleInfo,
     },
-    AppState,
+    routes::cards::title_name,
+    AppState, Storage,
 };
 
 /// API route: GET /api/library
@@ -45,11 +46,7 @@ pub async fn get_library(
         let sort_title = match state.storage.get_title_sort_title(&title.id).await {
             Ok(sort_title) => sort_title.unwrap_or_else(|| title.title.clone()),
             Err(error) => {
-                return Json(serde_json::json!({
-                    "success": false,
-                    "error": error.to_string()
-                }))
-                .into_response();
+                return api_failure(error.to_string()).into_response();
             }
         };
         let info = cache.cached(&title.path).unwrap_or_default();
@@ -101,11 +98,7 @@ pub async fn get_library(
         {
             Ok(response) => titles.push(response),
             Err(error) => {
-                return Json(serde_json::json!({
-                    "success": false,
-                    "error": error.to_string()
-                }))
-                .into_response();
+                return api_failure(error.to_string()).into_response();
             }
         }
     }
@@ -237,6 +230,47 @@ pub(super) struct MangoTitleParent {
     id: String,
 }
 
+/// A title's entries in display order, each with its sort title.
+pub(in crate::routes) async fn sorted_entries<'a>(
+    storage: &Storage,
+    title: &'a Title,
+    info: &TitleInfo,
+    username: &str,
+    options: SortOptions,
+    ordering: EntryOrdering,
+) -> Result<Vec<(&'a Entry, String)>> {
+    let mut entries = Vec::with_capacity(title.entries.len());
+    for entry in &title.entries {
+        let sort_title = storage
+            .get_entry_sort_title(&entry.id)
+            .await?
+            .unwrap_or_else(|| entry.title.clone());
+        entries.push((entry, sort_title));
+    }
+    sort_entries(&mut entries, info, username, options, ordering);
+    Ok(entries)
+}
+
+fn placeholder_cover_url(base_url: &str) -> String {
+    format!("{base_url}static/img/icons/icon_x192.png")
+}
+
+pub(in crate::routes) fn entry_cover_url(
+    base_url: &str,
+    title: &Title,
+    entry: &Entry,
+    info: &TitleInfo,
+) -> String {
+    if entry.err_msg.is_some() {
+        return placeholder_cover_url(base_url);
+    }
+    info.entry_cover_url
+        .get(&entry.title)
+        .filter(|url| !url.is_empty())
+        .map(|url| join_base_url(base_url, url))
+        .unwrap_or_else(|| format!("{base_url}api/cover/{}/{}", title.id, entry.id))
+}
+
 pub(super) async fn mango_entry_response(
     state: &AppState,
     title: &crate::library::Title,
@@ -266,20 +300,7 @@ pub(super) async fn mango_entry_response(
         .filter(|name| !name.is_empty())
         .cloned()
         .unwrap_or_else(|| entry.title.clone());
-    let cover_url = if entry.err_msg.is_some() {
-        format!("{}static/img/icons/icon_x192.png", state.config.base_url)
-    } else {
-        info.entry_cover_url
-            .get(&entry.title)
-            .filter(|url| !url.is_empty())
-            .map(|url| join_base_url(&state.config.base_url, url))
-            .unwrap_or_else(|| {
-                format!(
-                    "{}api/cover/{}/{}",
-                    state.config.base_url, title.id, entry.id
-                )
-            })
-    };
+    let cover_url = entry_cover_url(&state.config.base_url, title, entry, info);
 
     Ok(MangoEntry {
         path: path.clone(),
@@ -310,20 +331,13 @@ pub(super) async fn mango_title_summary(
         .get_title_sort_title(&title.id)
         .await?
         .unwrap_or_else(|| title.title.clone());
-    let display_name = if info.display_name.is_empty() {
-        title.title.clone()
-    } else {
-        info.display_name.clone()
-    };
+    let display_name = title_name(title, info);
     let cover_url = if !info.cover_url.is_empty() {
         join_base_url(&state.config.base_url, &info.cover_url)
-    } else if let Some(entry) = title.entries.first() {
-        mango_entry_response(state, title, entry, info, None, false)
-            .await?
-            .cover_url
-            .unwrap_or_default()
+    } else if let Some(entry) = title.entries.iter().find(|entry| entry.err_msg.is_none()) {
+        entry_cover_url(&state.config.base_url, title, entry, info)
     } else {
-        format!("{}img/icons/icon_x192.png", state.config.base_url)
+        placeholder_cover_url(&state.config.base_url)
     };
 
     Ok(MangoTitleSummary {
@@ -453,17 +467,9 @@ pub(super) async fn mango_title_response(
         );
     }
 
-    let mut entries_with_sort_title = Vec::with_capacity(title.entries.len());
-    for entry in &title.entries {
-        let sort_title = state
-            .storage
-            .get_entry_sort_title(&entry.id)
-            .await?
-            .unwrap_or_else(|| entry.title.clone());
-        entries_with_sort_title.push((entry, sort_title));
-    }
-    sort_entries(
-        &mut entries_with_sort_title,
+    let entries_with_sort_title = sorted_entries(
+        &state.storage,
+        title,
         info,
         username,
         SortOptions {
@@ -471,7 +477,8 @@ pub(super) async fn mango_title_response(
             ascending,
         },
         EntryOrdering::Catalog,
-    );
+    )
+    .await?;
     let mut entries = Vec::with_capacity(title.entries.len());
     let mut entry_percentages = Vec::with_capacity(title.entries.len());
     for (entry, sort_title) in entries_with_sort_title {
