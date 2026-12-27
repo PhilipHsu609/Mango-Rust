@@ -3,9 +3,9 @@ use askama::Template;
 use axum::{
     body::{to_bytes, Body},
     extract::State,
-    http::{header, HeaderValue, Method, Request, StatusCode},
+    http::{header, HeaderValue, Request},
     middleware::{self, Next},
-    response::{IntoResponse, Response},
+    response::Response,
     routing::{delete, get, patch, post, put},
     Router,
 };
@@ -21,6 +21,7 @@ use utoipa::OpenApi;
 use crate::{
     auth::{is_logged_in, require_auth, SESSION_TOKEN_KEY},
     config::Config,
+    cross_site,
     error::Result,
     library::{media::spawn_periodic_preparation, scan::spawn_periodic_scanner, Library},
     routes::presentation::{set_base_url, NavigationState},
@@ -48,53 +49,6 @@ pub struct AppState {
     pub library: Arc<ArcSwap<Library>>,
     pub config: Arc<Config>,
     pub session_store: SqliteStore,
-}
-
-// Mango's `cors` OPTIONS route applies to these roots and their descendants.
-fn preflight_path(path: &str) -> bool {
-    ["/api", "/uploads", "/img"].iter().any(|prefix| {
-        path.strip_prefix(prefix)
-            .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with('/'))
-    })
-}
-
-async fn mango_cors(request: Request<Body>, next: Next) -> Response {
-    let path = request.uri().path();
-    // Deleting library files is not part of Mango's API. Without CORS headers,
-    // browsers refuse cross-site DELETE preflights in every auth mode.
-    if path.starts_with("/api/admin/entry-delete/") {
-        return next.run(request).await;
-    }
-    let preflight = request.method() == Method::OPTIONS && preflight_path(path);
-    let api_path = path.starts_with("/api");
-    let mut response = if preflight {
-        let mut response = StatusCode::OK.into_response();
-        response
-            .headers_mut()
-            .insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html"));
-        response
-            .headers_mut()
-            .insert(header::CONTENT_LENGTH, HeaderValue::from_static("0"));
-        response
-    } else {
-        next.run(request).await
-    };
-
-    if preflight || (api_path && response.status() != StatusCode::NOT_FOUND) {
-        let headers = response.headers_mut();
-        headers.insert("access-control-allow-origin", HeaderValue::from_static("*"));
-        headers.insert(
-            "access-control-allow-methods",
-            HeaderValue::from_static("HEAD,GET,PUT,POST,DELETE,OPTIONS"),
-        );
-        headers.insert(
-            "access-control-allow-headers",
-            HeaderValue::from_static(
-                "X-Requested-With,X-HTTP-Method-Override, Content-Type, Cache-Control, Accept,Authorization",
-            ),
-        );
-    }
-    response
 }
 
 /// Session key for the day the session was last renewed, in days since 1970.
@@ -296,7 +250,8 @@ pub async fn run(config: Config) -> Result<()> {
     let session_layer = SessionManagerLayer::new(session_store)
         .with_name(format!("mango-sessid-{}", config.port))
         .with_path(config.base_url.clone())
-        .with_secure(false) // Set to true in production with HTTPS
+        // `cross_site::secure_cookies` adds the attribute for requests over HTTPS.
+        .with_secure(false)
         .with_expiry(Expiry::OnInactivity(time::Duration::days(365)));
 
     // Build router
@@ -463,6 +418,7 @@ pub async fn run(config: Config) -> Result<()> {
             app_state.clone(),
             require_auth,
         ))
+        .layer(middleware::from_fn(cross_site::refuse_foreign_changes))
         .layer(middleware::from_fn_with_state(
             app_state.clone(),
             browser_error_pages,
@@ -470,7 +426,11 @@ pub async fn run(config: Config) -> Result<()> {
         .layer(middleware::from_fn(refresh_active_session))
         .layer(session_layer)
         .layer(TraceLayer::new_for_http())
-        .layer(middleware::from_fn(mango_cors))
+        .layer(middleware::from_fn(cross_site::secure_cookies))
+        .layer(middleware::from_fn_with_state(
+            app_state.clone(),
+            cross_site::mango_cors,
+        ))
         .with_state(app_state);
 
     // Bind and serve

@@ -223,9 +223,11 @@ pub async fn require_auth(
             return next.run(request).await;
         }
     } else if !state.config.auth_proxy_header_name.is_empty() {
-        if let Some(username) = request
-            .headers()
-            .get(&state.config.auth_proxy_header_name)
+        let proxy = ClientAddress::new(request.headers(), request.extensions())
+            .peer
+            .filter(|peer| state.config.trusts_proxy(peer.ip()));
+        if let Some(username) = proxy
+            .and_then(|_| request.headers().get(&state.config.auth_proxy_header_name))
             .and_then(|header| header.to_str().ok())
         {
             if let Some(username) = authenticated_configured_user(&state, username).await {

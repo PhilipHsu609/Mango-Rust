@@ -33,6 +33,8 @@ Mount your existing database and library at the paths configured by `DB_PATH` an
 
 Optional YAML configuration: `~/.config/mango/config.yml`. Override its path with `CONFIG_PATH` or `-c PATH`; YAML values override uppercase environment variables, which override the defaults. The default library path is `~/mango/library`.
 
+Behind a reverse proxy, pass on the `Host` header and set `X-Forwarded-Proto`; Mango refuses changes that seem to come from another site. If the proxy logs users in (`auth_proxy_header_name`), also set `auth_proxy_addresses` to its address or range, for example `172.18.0.0/16`. See [SECURITY.md](SECURITY.md).
+
 ## License
 
 MIT. Based on [Mango](https://github.com/getmango/Mango) by hkalexling.

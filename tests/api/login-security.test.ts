@@ -76,6 +76,44 @@ describe('Login security', () => {
     expect([await status(admin), await status(otherAdmin)]).toEqual([200, 401]);
   });
 
+  it('refuses changes sent by other sites, also with a valid login', async () => {
+    const admin = await session(TEST_USER.username, TEST_USER.password);
+    const create = (username: string, headers: Record<string, string>) => request('/admin/user/edit', admin, {
+      method: 'POST', body: new URLSearchParams({ username, password: 'some-password', admin: 'on' }), headers,
+    });
+    for (const headers of [
+      { Origin: server.url.replace(/\d+$/, '1') },
+      { Origin: 'null' },
+      { Origin: server.url, 'Sec-Fetch-Site': 'same-site' },
+    ] as Record<string, string>[]) {
+      const refused = await create('intruder', headers);
+      expect(refused.status).toBe(403);
+      expect(await refused.text()).toContain('another site');
+    }
+    const users = async () => (await (await request('/api/admin/users', admin)).json()).map((user: { username: string }) => user.username);
+    expect(await users()).not.toContain('intruder');
+
+    expect((await create('invited', { Origin: server.url })).headers.get('location')).toBe('/admin/user');
+    expect(await users()).toContain('invited');
+  });
+
+  it('lets clients on other sites use the API with their own session ID', async () => {
+    const Origin = 'https://reader.example';
+    const response = await request('/api/login', '', { ...json(TEST_USER), headers: { 'Content-Type': 'application/json', Origin } });
+    expect(response.status).toBe(200);
+    const { session_id } = await response.json();
+    const headers = { Origin, Authorization: `Bearer ${session_id}` };
+    expect((await request('/api/user/logout-other-devices', '', { method: 'POST', headers })).status).toBe(200);
+  });
+
+  it('marks cookies as secure when the proxy was reached over HTTPS', async () => {
+    for (const [protocol, secure] of [['https', true], ['http', false]] as const) {
+      const response = await request('/api/login', '', { ...json(TEST_USER), headers: { 'Content-Type': 'application/json', 'X-Forwarded-Proto': protocol } });
+      expect(/; Secure(;|$)/.test(response.headers.get('set-cookie')!)).toBe(secure);
+    }
+  });
+
+  // Last, because it leaves the usernames waiting.
   it('makes a username wait after repeated wrong passwords, however they are sent', async () => {
     for (const username of [TEST_USER.username, 'no-such-user']) {
       const open = username === TEST_USER.username ? await session(username, TEST_USER.password) : '';
