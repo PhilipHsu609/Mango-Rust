@@ -35,17 +35,11 @@ pub mod error {
         #[error("JSON error: {0}")]
         Json(#[from] serde_json::Error),
 
-        #[error("Cache corrupted: {0}")]
-        CacheCorrupted(String),
-
         #[error("Cache serialization failed: {0}")]
         CacheSerialization(String),
 
         #[error("Config error: {0}")]
         Config(String),
-
-        #[error("Authentication failed")]
-        AuthFailed,
 
         #[error("Not found: {0}")]
         NotFound(String),
@@ -66,7 +60,6 @@ pub mod error {
     impl IntoResponse for Error {
         fn into_response(self) -> Response {
             let status = match &self {
-                Error::AuthFailed => StatusCode::UNAUTHORIZED,
                 Error::NotFound(_) => StatusCode::NOT_FOUND,
                 Error::BadRequest(_) => StatusCode::BAD_REQUEST,
                 Error::Conflict(_) => StatusCode::CONFLICT,
@@ -76,7 +69,6 @@ pub mod error {
                 | Error::Internal(_)
                 | Error::Archive(_)
                 | Error::Json(_)
-                | Error::CacheCorrupted(_)
                 | Error::CacheSerialization(_) => StatusCode::INTERNAL_SERVER_ERROR,
                 Error::Config(_) => StatusCode::INTERNAL_SERVER_ERROR,
             };

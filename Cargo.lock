@@ -96,12 +96,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "anyhow"
-version = "1.0.104"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
-
-[[package]]
 name = "arc-swap"
 version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -221,7 +215,7 @@ dependencies = [
  "serde_urlencoded",
  "sync_wrapper",
  "tokio",
- "tower 0.5.3",
+ "tower",
  "tower-layer",
  "tower-service",
  "tracing",
@@ -1413,7 +1407,6 @@ checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
 name = "mango-rust"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "arc-swap",
  "askama",
  "axum",
@@ -1426,10 +1419,8 @@ dependencies = [
  "crc32fast",
  "dirs",
  "flate2",
- "home",
  "humansize",
  "image",
- "parking_lot",
  "percent-encoding",
  "rand",
  "rawzip",
@@ -1438,13 +1429,11 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sha1",
- "sha2",
  "sqlx",
  "tempfile",
  "thiserror",
  "time",
  "tokio",
- "tower 0.4.13",
  "tower-http",
  "tower-sessions",
  "tower-sessions-sqlx-store",
@@ -2705,17 +2694,6 @@ name = "toml_writer"
 version = "1.1.2+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d56353a2a665ad0f41a421187180aab746c8c325620617ad883a99a1cbe66d2"
-
-[[package]]
-name = "tower"
-version = "0.4.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b8fa9be0de6cf49e536ce1851f987bd21a43b771b09473c3549a6c853db37c1c"
-dependencies = [
- "tower-layer",
- "tower-service",
- "tracing",
-]
 
 [[package]]
 name = "tower"

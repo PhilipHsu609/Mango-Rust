@@ -577,10 +577,8 @@ async fn cache_startup_reports_historical_sizes_without_a_fabricated_timestamp()
     std::fs::write(config.library_path.join("Series/1.cbz"), b"archive").unwrap();
     let mut library = Library::new(config.library_path.clone(), storage.clone(), &config);
     scan(&mut library, None, None).await.unwrap();
-    let cache = library.cache().lock().await.file_manager();
-    cache.save(&library).await.unwrap();
+    library.cache().file_manager().save(&library).await.unwrap();
     config.cache_enabled = true;
-    config.cache_size_mbs = 4;
     let mut loaded = Library::new(config.library_path.clone(), storage, &config);
     assert!(loaded.try_load_from_cache().await.unwrap());
     let report = loaded.storage_report().unwrap();
@@ -618,10 +616,8 @@ async fn unreadable_root_regions_do_not_produce_complete_smaller_reports() {
 
     // Cached partial coverage must stay partial after restart, even though its
     // omitted title is absent from the serialized catalog.
-    let cache = library.cache().lock().await.file_manager();
-    cache.save(&library).await.unwrap();
+    library.cache().file_manager().save(&library).await.unwrap();
     config.cache_enabled = true;
-    config.cache_size_mbs = 4;
     let mut loaded = Library::new(config.library_path.clone(), storage.clone(), &config);
     assert!(loaded.try_load_from_cache().await.unwrap());
     assert!(!loaded.storage_report().unwrap().complete);

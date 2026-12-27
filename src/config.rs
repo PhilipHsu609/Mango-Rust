@@ -16,7 +16,7 @@ pub struct Config {
     /// Base URL path (default: /)
     pub base_url: String,
 
-    /// Session secret for cookie signing
+    /// Mango key without effect: sessions are random IDs stored in the database
     pub session_secret: String,
 
     /// Path to manga library directory
@@ -25,10 +25,10 @@ pub struct Config {
     /// Path to SQLite database
     pub db_path: PathBuf,
 
-    /// Path to queue database (for downloads - Tier 3)
+    /// Mango key without effect: there is no download queue
     pub queue_db_path: PathBuf,
 
-    /// Library scan interval in minutes (0 = manual only)
+    /// Library scan interval in minutes (0 = only at startup and on request)
     pub scan_interval_minutes: u32,
 
     /// Thumbnail generation interval in hours (0 = manual only)
@@ -40,22 +40,22 @@ pub struct Config {
     /// Path for uploaded files
     pub upload_path: PathBuf,
 
-    /// Path to plugins directory (Tier 3)
+    /// Mango key without effect: there are no plugins
     pub plugin_path: PathBuf,
 
-    /// Download timeout in seconds
+    /// Mango key without effect: there are no downloads
     pub download_timeout_seconds: u64,
 
-    /// Path to library cache file (Tier 3 performance)
+    /// Path to library cache file
     pub library_cache_path: PathBuf,
 
-    /// Enable library caching (Tier 3)
+    /// Save scanned libraries to the library cache file and load it at startup
     pub cache_enabled: bool,
 
-    /// Cache size in megabytes
+    /// Mango key without effect: there is no in-memory cache
     pub cache_size_mbs: usize,
 
-    /// Enable cache logging
+    /// Mango key without effect: there is no in-memory cache
     pub cache_log_enabled: bool,
 
     /// Disable login requirement (use with default_username)
@@ -67,7 +67,7 @@ pub struct Config {
     /// Header name for auth proxy support
     pub auth_proxy_header_name: String,
 
-    /// Plugin update interval in hours (Tier 3)
+    /// Mango key without effect: there are no plugins
     pub plugin_update_interval_hours: u32,
 }
 
@@ -127,7 +127,7 @@ impl Config {
             .try_deserialize()
             .map_err(|error| crate::error::Error::Config(error.to_string()))?;
 
-        config.expand_paths();
+        config.expand_paths()?;
         config.validate()?;
 
         if !expanded_path.exists() {
@@ -136,14 +136,25 @@ impl Config {
 
         Ok(config)
     }
-    /// Expand ~ in all path fields
-    fn expand_paths(&mut self) {
-        self.library_path = expand_home(&self.library_path);
-        self.db_path = expand_home(&self.db_path);
-        self.queue_db_path = expand_home(&self.queue_db_path);
-        self.upload_path = expand_home(&self.upload_path);
-        self.plugin_path = expand_home(&self.plugin_path);
-        self.library_cache_path = expand_home(&self.library_cache_path);
+
+    /// Expand ~ and make relative paths absolute in all path fields
+    fn expand_paths(&mut self) -> Result<()> {
+        let working_directory = std::env::current_dir()?;
+        for path in [
+            &mut self.library_path,
+            &mut self.db_path,
+            &mut self.queue_db_path,
+            &mut self.upload_path,
+            &mut self.plugin_path,
+            &mut self.library_cache_path,
+        ] {
+            // Collecting the components drops `./` and trailing slashes.
+            *path = working_directory
+                .join(expand_home(&*path))
+                .components()
+                .collect();
+        }
+        Ok(())
     }
 
     /// Validate configuration
@@ -182,31 +193,22 @@ impl Config {
 
         Ok(())
     }
-
-    /// Get the SQLite URL used to create or open the configured database.
-    pub fn database_url(&self) -> String {
-        format!("sqlite://{}?mode=rwc", self.db_path.display())
-    }
 }
 
-/// Expand a leading `~/` against the current user's home directory.
+/// Expand a leading `~` against the current user's home directory.
 fn expand_home(path: impl AsRef<Path>) -> PathBuf {
     let path = path.as_ref();
-    if let Some(path_str) = path.to_str() {
-        if let Some(stripped) = path_str.strip_prefix("~/") {
-            if let Some(home) = dirs::home_dir() {
-                return home.join(stripped);
-            }
-        }
+    match (path.strip_prefix("~"), dirs::home_dir()) {
+        (Ok(stripped), Some(home)) => home.join(stripped),
+        _ => path.to_path_buf(),
     }
-    path.to_path_buf()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use parking_lot::Mutex;
     use std::ffi::OsString;
+    use std::sync::{Mutex, PoisonError};
 
     static ENV_LOCK: Mutex<()> = Mutex::new(());
 
@@ -236,7 +238,7 @@ mod tests {
 
     #[test]
     fn config_uses_config_path_environment_and_file_precedence() {
-        let _lock = ENV_LOCK.lock();
+        let _lock = ENV_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let keys = [
             "CONFIG_PATH",
             "HOST",
@@ -328,5 +330,32 @@ mod tests {
         let explicit = Config::load(Some(explicit_path.to_str().unwrap())).unwrap();
         assert_eq!(explicit.port, 6100);
         assert_eq!(explicit.base_url, "/environment/");
+    }
+
+    #[test]
+    fn relative_paths_start_at_the_working_directory() {
+        let _lock = ENV_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let directory = tempfile::tempdir().unwrap();
+        let config_path = directory.path().join("config.yml");
+        std::fs::write(
+            &config_path,
+            "library_path: ./library/\ndb_path: data/mango.db\nqueue_db_path: data/queue.db\n\
+             upload_path: uploads\nplugin_path: plugins\nlibrary_cache_path: cache.bin\n",
+        )
+        .unwrap();
+
+        let config = Config::load(config_path.to_str()).unwrap();
+
+        let base = std::env::current_dir().unwrap();
+        for (path, relative) in [
+            (&config.library_path, "library"),
+            (&config.db_path, "data/mango.db"),
+            (&config.queue_db_path, "data/queue.db"),
+            (&config.upload_path, "uploads"),
+            (&config.plugin_path, "plugins"),
+            (&config.library_cache_path, "cache.bin"),
+        ] {
+            assert_eq!(path.as_os_str(), base.join(relative).as_os_str());
+        }
     }
 }

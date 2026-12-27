@@ -10,9 +10,6 @@ use tower_sessions::{session::Id, Session, SessionStore};
 
 use crate::{routes::presentation::url, AppState};
 
-/// Session key for storing username.
-pub const SESSION_USERNAME_KEY: &str = "username";
-
 /// Session key for storing user token.
 pub const SESSION_TOKEN_KEY: &str = "token";
 
@@ -154,34 +151,6 @@ async fn authenticated_configured_user(state: &AppState, username: &str) -> Opti
     }
 }
 
-/// Admin authorization middleware - requires authenticated user to be admin
-pub async fn require_admin(
-    State(state): State<AppState>,
-    session: Session,
-    request: Request,
-    next: Next,
-) -> Response {
-    // First check if authenticated
-    if let Ok(Some(token)) = session.get::<String>(SESSION_TOKEN_KEY).await {
-        match state.storage.verify_admin(&token).await {
-            Ok(true) => {
-                // User is admin, proceed
-                return next.run(request).await;
-            }
-            Ok(false) => {
-                // User authenticated but not admin
-                return (StatusCode::FORBIDDEN, "Admin access required").into_response();
-            }
-            Err(e) => {
-                tracing::error!("Error verifying admin: {}", e);
-            }
-        }
-    }
-
-    // Not authenticated or not admin
-    (StatusCode::FORBIDDEN, "Admin access required").into_response()
-}
-
 /// Check if a path should skip authentication
 /// Matches original AuthHandler's exclude logic
 fn is_public_path(path: &str) -> bool {
@@ -221,12 +190,6 @@ async fn verify_basic_auth(state: &AppState, base64_credentials: &str) -> Option
             None
         }
     }
-}
-
-/// Helper to get username from request extensions
-/// Injected by require_auth middleware
-pub fn get_username(request: &Request) -> Option<String> {
-    request.extensions().get::<String>().cloned()
 }
 
 /// Username extractor that can be used as a handler parameter

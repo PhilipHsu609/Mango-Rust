@@ -3,16 +3,6 @@
 use crate::error::{Error, Result};
 use crate::Library;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
-
-/// Metadata about the cache file
-#[derive(Debug, Clone)]
-pub struct CacheFileMetadata {
-    pub path: PathBuf,
-    pub size_bytes: u64,
-    pub modified: SystemTime,
-    pub valid: bool,
-}
 
 /// Manager for library cache file operations
 #[derive(Clone)]
@@ -31,7 +21,7 @@ pub struct CachedLibraryData {
 
 #[derive(serde::Serialize)]
 struct BorrowedLibraryData<'a> {
-    path: &'a PathBuf,
+    path: &'a Path,
     titles: &'a std::collections::HashMap<String, std::sync::Arc<crate::library::Title>>,
     storage_issues: &'a [crate::library::storage::StorageIssue],
 }
@@ -44,30 +34,18 @@ impl CacheFileManager {
 
     /// Save library to cache file (MessagePack + gzip)
     pub async fn save(&self, library: &Library) -> Result<()> {
-        let path = library.path().to_path_buf();
-        let report = library.storage_report();
-        let issues = report
-            .as_ref()
-            .map(|report| report.issues.as_slice())
-            .unwrap_or_default();
-        self.save_shared(&path, library.titles(), issues).await
-    }
-
-    /// Save an immutable title snapshot without cloning the entire library.
-    pub async fn save_shared(
-        &self,
-        path: &PathBuf,
-        titles: &std::collections::HashMap<String, std::sync::Arc<crate::library::Title>>,
-        storage_issues: &[crate::library::storage::StorageIssue],
-    ) -> Result<()> {
         use flate2::write::GzEncoder;
         use flate2::Compression;
         use std::io::Write;
 
+        let report = library.storage_report();
         let cached_data = BorrowedLibraryData {
-            path,
-            titles,
-            storage_issues,
+            path: library.path(),
+            titles: library.titles(),
+            storage_issues: report
+                .as_ref()
+                .map(|report| report.issues.as_slice())
+                .unwrap_or_default(),
         };
 
         // Serialize to MessagePack
@@ -174,30 +152,6 @@ impl CacheFileManager {
         Ok(Some(cached_data))
     }
 
-    /// Validate cache file against current configuration
-    pub async fn validate(&self, library: &Library, db_title_count: usize) -> Result<()> {
-        // Load cache to validate
-        let cached_data = match self.load(library.path()).await? {
-            Some(data) => data,
-            None => {
-                return Err(Error::CacheCorrupted(
-                    "Cache file does not exist or is invalid".to_string(),
-                ))
-            }
-        };
-
-        // Validate title count matches database
-        if cached_data.titles.len() != db_title_count {
-            return Err(Error::CacheCorrupted(format!(
-                "Title count mismatch: cache has {}, database has {}",
-                cached_data.titles.len(),
-                db_title_count
-            )));
-        }
-
-        Ok(())
-    }
-
     /// Delete cache file
     pub async fn delete(&self) -> Result<()> {
         if self.cache_path.exists() {
@@ -206,37 +160,17 @@ impl CacheFileManager {
         }
         Ok(())
     }
-
-    /// Get cache file metadata
-    pub async fn metadata(&self) -> Result<CacheFileMetadata> {
-        if !self.cache_path.exists() {
-            return Ok(CacheFileMetadata {
-                path: self.cache_path.clone(),
-                size_bytes: 0,
-                modified: SystemTime::now(),
-                valid: false,
-            });
-        }
-
-        let metadata = tokio::fs::metadata(&self.cache_path).await?;
-
-        Ok(CacheFileMetadata {
-            path: self.cache_path.clone(),
-            size_bytes: metadata.len(),
-            modified: metadata.modified()?,
-            valid: true,
-        })
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Storage;
+    use crate::library::test_support::scan_config;
     use tempfile::TempDir;
 
-    async fn create_test_library(path: PathBuf) -> Library {
-        tokio::fs::create_dir_all(&path).await.unwrap();
+    async fn create_test_library() -> (TempDir, Library) {
+        let (temp_dir, config, storage) = scan_config(false).await;
+        let path = &config.library_path;
 
         // A populated tree proves cache serialization preserves actual library data.
         let chapter = path.join("Test Manga/Volume 1/Chapters/Chapter 1");
@@ -248,62 +182,28 @@ mod tests {
             .await
             .unwrap();
 
-        let db_path = path.join("test.db");
-        tokio::fs::File::create(&db_path).await.unwrap();
-        let db_url = format!("sqlite://{}", db_path.display());
-        let storage = Storage::new(&db_url).await.unwrap();
-        let config = crate::Config {
-            host: "0.0.0.0".to_string(),
-            port: 0,
-            base_url: "/".to_string(),
-            session_secret: "test".to_string(),
-            library_path: path.clone(),
-            db_path,
-            queue_db_path: path.join("queue.db"),
-            scan_interval_minutes: 0,
-            thumbnail_generation_interval_hours: 0,
-            log_level: "info".to_string(),
-            upload_path: path.join("uploads"),
-            plugin_path: path.join("plugins"),
-            download_timeout_seconds: 30,
-            library_cache_path: path.join("library-cache.bin"),
-            cache_enabled: false,
-            cache_size_mbs: 0,
-            cache_log_enabled: false,
-            disable_login: false,
-            default_username: String::new(),
-            auth_proxy_header_name: String::new(),
-            plugin_update_interval_hours: 24,
-        };
-
-        let mut library = Library::new(path, storage, &config);
+        let mut library = Library::new(path.clone(), storage, &config);
         crate::library::scan::scan(&mut library, None, None)
             .await
             .unwrap();
-        library
+        (temp_dir, library)
     }
 
     #[tokio::test]
     async fn test_save_load_roundtrip() {
-        let temp_dir = TempDir::new().unwrap();
-        let library_path = temp_dir.path().join("library");
+        let (temp_dir, library) = create_test_library().await;
+        let library_path = library.path();
         let cache_path = temp_dir.path().join("cache.bin");
-
-        // Create test library
-        let library = create_test_library(library_path.clone()).await;
 
         // Save to cache
         let manager = CacheFileManager::new(cache_path.clone());
-        manager
-            .save_shared(&library_path, library.titles(), &[])
-            .await
-            .unwrap();
+        manager.save(&library).await.unwrap();
 
         // Verify cache file exists
         assert!(cache_path.exists(), "Cache file should be created");
 
         // Load from cache
-        let loaded = manager.load(&library_path).await.unwrap();
+        let loaded = manager.load(library_path).await.unwrap();
         assert!(loaded.is_some(), "Should load cached data");
 
         let loaded_data = loaded.unwrap();
@@ -355,13 +255,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_directory_mismatch_invalidates_cache() {
-        let temp_dir = TempDir::new().unwrap();
-        let library_path1 = temp_dir.path().join("library1");
+        let (temp_dir, library) = create_test_library().await;
         let library_path2 = temp_dir.path().join("library2");
         let cache_path = temp_dir.path().join("cache.bin");
-
-        // Create and save library with path1
-        let library = create_test_library(library_path1).await;
         let manager = CacheFileManager::new(cache_path.clone());
         manager.save(&library).await.unwrap();
 
@@ -397,12 +293,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_delete_operation() {
-        let temp_dir = TempDir::new().unwrap();
-        let library_path = temp_dir.path().join("library");
+        let (temp_dir, library) = create_test_library().await;
         let cache_path = temp_dir.path().join("cache.bin");
-
-        // Create and save library
-        let library = create_test_library(library_path).await;
         let manager = CacheFileManager::new(cache_path.clone());
         manager.save(&library).await.unwrap();
 
@@ -414,65 +306,5 @@ mod tests {
 
         // Delete again should not error
         manager.delete().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_metadata_extraction() {
-        let temp_dir = TempDir::new().unwrap();
-        let library_path = temp_dir.path().join("library");
-        let cache_path = temp_dir.path().join("cache.bin");
-
-        let manager = CacheFileManager::new(cache_path.clone());
-
-        // Metadata for nonexistent file
-        let meta = manager.metadata().await.unwrap();
-        assert!(!meta.valid);
-        assert_eq!(meta.size_bytes, 0);
-
-        // Create cache file
-        let library = create_test_library(library_path).await;
-        manager.save(&library).await.unwrap();
-
-        // Metadata for existing file
-        let meta = manager.metadata().await.unwrap();
-        assert!(meta.valid);
-        assert!(meta.size_bytes > 0);
-        assert_eq!(meta.path, cache_path);
-    }
-
-    #[tokio::test]
-    async fn test_validation_success() {
-        let temp_dir = TempDir::new().unwrap();
-        let library_path = temp_dir.path().join("library");
-        let cache_path = temp_dir.path().join("cache.bin");
-
-        let library = create_test_library(library_path).await;
-        let manager = CacheFileManager::new(cache_path);
-
-        // Save library
-        manager.save(&library).await.unwrap();
-
-        // Validate should succeed (title count matches)
-        let db_title_count = library.titles().len();
-        manager.validate(&library, db_title_count).await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn test_validation_title_count_mismatch() {
-        let temp_dir = TempDir::new().unwrap();
-        let library_path = temp_dir.path().join("library");
-        let cache_path = temp_dir.path().join("cache.bin");
-
-        let library = create_test_library(library_path).await;
-        let manager = CacheFileManager::new(cache_path);
-
-        // Save library
-        manager.save(&library).await.unwrap();
-
-        // Validate with wrong title count should fail
-        let wrong_count = library.titles().len() + 10;
-        let result = manager.validate(&library, wrong_count).await;
-
-        assert!(result.is_err(), "Should error on title count mismatch");
     }
 }

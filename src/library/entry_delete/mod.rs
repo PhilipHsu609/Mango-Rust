@@ -138,7 +138,7 @@ async fn delete_locked(
 
     // Without a cache file, a crash after the unlink makes the next boot scan
     // instead of restoring a cached tree that still lists the entry.
-    let file_manager = library.cache().lock().await.file_manager();
+    let file_manager = library.cache().file_manager();
     file_manager.delete().await.map_err(DeleteError::Failed)?;
     tokio::fs::remove_file(&entry.path)
         .await

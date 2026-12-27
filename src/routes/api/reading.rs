@@ -295,7 +295,6 @@ pub async fn update_progress(
         }
     }
 
-    lib.invalidate_cache_for_progress(&username).await;
     Json(serde_json::json!({ "success": true }))
 }
 
@@ -350,8 +349,6 @@ pub async fn bulk_progress(
     {
         return Ok(api_failure(error.to_string()));
     }
-
-    lib.invalidate_cache_for_progress(&username).await;
 
     tracing::info!(
         "Bulk progress update: {} entries marked as {} for title {}",
