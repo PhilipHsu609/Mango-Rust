@@ -1,5 +1,7 @@
+use ipnet::IpNet;
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
 use crate::error::Result;
@@ -64,8 +66,12 @@ pub struct Config {
     /// Default username when login is disabled
     pub default_username: String,
 
-    /// Header name for auth proxy support
+    /// Header in which an authenticating proxy names the user
     pub auth_proxy_header_name: String,
+
+    /// Addresses or ranges of the proxies whose header is believed, separated
+    /// by commas. Required with `auth_proxy_header_name`; not a Mango key.
+    pub auth_proxy_addresses: String,
 
     /// Mango key without effect: there are no plugins
     pub plugin_update_interval_hours: u32,
@@ -80,7 +86,7 @@ impl Config {
             .unwrap_or_else(|| "~/.config/mango/config.yml".to_string());
         let expanded_path = expand_home(&config_path);
 
-        let defaults: [(&str, ::config::Value); 21] = [
+        let defaults: [(&str, ::config::Value); 22] = [
             ("host", "0.0.0.0".into()),
             ("port", 9000_u16.into()),
             ("base_url", "/".into()),
@@ -101,6 +107,7 @@ impl Config {
             ("disable_login", false.into()),
             ("default_username", "".into()),
             ("auth_proxy_header_name", "".into()),
+            ("auth_proxy_addresses", "".into()),
             ("plugin_update_interval_hours", 24_u32.into()),
         ];
         let builder = defaults
@@ -175,7 +182,28 @@ impl Config {
             ));
         }
 
+        let proxies = proxy_ranges(&self.auth_proxy_addresses)
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(crate::error::Error::Config)?;
+        if !self.auth_proxy_header_name.is_empty() && proxies.is_empty() {
+            return Err(crate::error::Error::Config(
+                "auth_proxy_header_name is set, so auth_proxy_addresses must list the addresses \
+                 of your proxy, for example 172.18.0.0/16. Otherwise anyone who reaches Mango \
+                 directly could log in as any user."
+                    .to_string(),
+            ));
+        }
+
         Ok(())
+    }
+
+    /// Whether the auth proxy header is believed in requests from this address
+    pub fn trusts_proxy(&self, address: IpAddr) -> bool {
+        // IPv4 clients of an IPv6 socket appear as `::ffff:192.0.2.1`.
+        let address = address.to_canonical();
+        proxy_ranges(&self.auth_proxy_addresses)
+            .flatten()
+            .any(|range| range.contains(&address))
     }
 
     /// Save default configuration to file
@@ -193,6 +221,18 @@ impl Config {
 
         Ok(())
     }
+}
+
+fn proxy_ranges(list: &str) -> impl Iterator<Item = std::result::Result<IpNet, String>> + '_ {
+    list.split(',')
+        .map(str::trim)
+        .filter(|range| !range.is_empty())
+        .map(|range| {
+            range
+                .parse::<IpNet>()
+                .or_else(|_| range.parse::<IpAddr>().map(IpNet::from))
+                .map_err(|_| format!("auth_proxy_addresses contains an invalid address: {range}"))
+        })
 }
 
 /// Expand a leading `~` against the current user's home directory.
@@ -261,6 +301,7 @@ mod tests {
             "DISABLE_LOGIN",
             "DEFAULT_USERNAME",
             "AUTH_PROXY_HEADER_NAME",
+            "AUTH_PROXY_ADDRESSES",
             "PLUGIN_UPDATE_INTERVAL_HOURS",
         ];
         let _restore = EnvRestore::capture(&keys);
@@ -294,6 +335,7 @@ mod tests {
             ("DISABLE_LOGIN", "1"),
             ("DEFAULT_USERNAME", "testuser"),
             ("AUTH_PROXY_HEADER_NAME", "X-Remote-User"),
+            ("AUTH_PROXY_ADDRESSES", "10.0.0.1"),
             ("PLUGIN_UPDATE_INTERVAL_HOURS", "13"),
         ] {
             std::env::set_var(key, value);
@@ -356,6 +398,39 @@ mod tests {
             (&config.library_cache_path, "cache.bin"),
         ] {
             assert_eq!(path.as_os_str(), base.join(relative).as_os_str());
+        }
+    }
+
+    #[test]
+    fn proxy_logins_need_the_addresses_of_the_proxy() {
+        let _lock = ENV_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("config.yml");
+        let load = |addresses: &str| {
+            let yaml =
+                format!("auth_proxy_header_name: X-User\nauth_proxy_addresses: \"{addresses}\"\n");
+            std::fs::write(&path, yaml).unwrap();
+            Config::load(path.to_str())
+        };
+        for invalid in ["", " , ", "10.0.0.1, proxy.lan", "10.0.0.0/33"] {
+            assert!(load(invalid).is_err(), "{invalid}");
+        }
+
+        let config = load("172.18.0.0/16, 10.0.0.1,fd00::/8").unwrap();
+        for (address, trusted) in [
+            ("172.18.3.4", true),
+            ("::ffff:172.18.3.4", true),
+            ("10.0.0.1", true),
+            ("fd12::1", true),
+            ("10.0.0.2", false),
+            ("172.19.0.1", false),
+            ("::1", false),
+        ] {
+            assert_eq!(
+                config.trusts_proxy(address.parse().unwrap()),
+                trusted,
+                "{address}"
+            );
         }
     }
 }

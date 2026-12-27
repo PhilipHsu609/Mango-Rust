@@ -29,6 +29,7 @@ pub(crate) async fn scan_config(cache: bool) -> (tempfile::TempDir, Config, Stor
         disable_login: false,
         default_username: String::new(),
         auth_proxy_header_name: String::new(),
+        auth_proxy_addresses: String::new(),
         plugin_update_interval_hours: 24,
     };
     (temp, config, storage)

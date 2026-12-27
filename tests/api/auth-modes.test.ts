@@ -40,7 +40,7 @@ describe('configured authentication modes', () => {
 
   it('uses the proxy identity and preserves administrator authorization', async () => {
     const { url } = await startWithConfig(
-      { auth_proxy_header_name: 'X-Auth-User' },
+      { auth_proxy_header_name: 'X-Auth-User', auth_proxy_addresses: '127.0.0.1' },
       configPath => [`--config=${configPath}`],
     );
     const noIdentity = await fetch(`${url}/api/library`);
@@ -51,6 +51,29 @@ describe('configured authentication modes', () => {
     expect(unknownIdentity.status).toBe(401);
     expect(adminIdentity.status).toBe(200);
     expect(regularIdentity.status).toBe(403);
+  });
+
+  it('ignores the proxy identity from other addresses', async () => {
+    const { url } = await startWithConfig({ auth_proxy_header_name: 'X-Auth-User', auth_proxy_addresses: '192.0.2.0/24' });
+    const response = await fetch(`${url}/api/library`, { headers: { 'X-Auth-User': TEST_USER.username } });
+    expect(response.status).toBe(401);
+  });
+
+  it('keeps other sites out when users are known without a login', async () => {
+    const identity = { 'X-Auth-User': TEST_USER.username };
+    for (const [settings, headers] of [
+      [{ disable_login: true, default_username: TEST_USER.username }, {}],
+      [{ auth_proxy_header_name: 'X-Auth-User', auth_proxy_addresses: '127.0.0.1' }, identity],
+    ] as const) {
+      const { url } = await startWithConfig(settings);
+      const users = `${url}/api/admin/users`;
+      const from = (origin: string, init: RequestInit = {}) => fetch(init.method === 'DELETE' ? `${users}/${REGULAR_USER.username}` : users, { ...init, headers: { ...headers, Origin: origin } });
+      expect((await from('https://evil.example')).headers.has('access-control-allow-origin')).toBe(false);
+      expect((await from('https://evil.example', { method: 'OPTIONS' })).headers.has('access-control-allow-origin')).toBe(false);
+      expect((await from('https://evil.example', { method: 'DELETE' })).status).toBe(403);
+      expect((await from(url, { method: 'DELETE' })).status).toBe(204);
+      await server?.close();
+    }
   });
 
   it('scopes login cookies to the configured reverse-proxy base URL', async () => {
