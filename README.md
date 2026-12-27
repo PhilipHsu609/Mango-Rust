@@ -31,7 +31,7 @@ Plugin, subscription, and MangaDex queue endpoints are not implemented.
 
 Mount your existing database and library at the paths configured by `DB_PATH` and `LIBRARY_PATH`. Rust applies database migrations and rebuilds incompatible cache files. If the database comes from a Mango version older than 0.27, start it once with Mango 0.27 first.
 
-Optional YAML configuration: `~/.config/mango/config.yml`. Override its path with `CONFIG_PATH` or `-c PATH`; uppercase environment variables override YAML values. The default library path is `~/mango/library`.
+Optional YAML configuration: `~/.config/mango/config.yml`. Override its path with `CONFIG_PATH` or `-c PATH`; YAML values override uppercase environment variables, which override the defaults. The default library path is `~/mango/library`.
 
 ## License
 
