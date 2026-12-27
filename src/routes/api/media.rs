@@ -151,7 +151,7 @@ pub async fn get_cover(
     Ok(image_response(data, &mime, previous_etag, cache_control).into_response())
 }
 
-pub(super) fn join_base_url(base_url: &str, path: &str) -> String {
+pub(in crate::routes) fn join_base_url(base_url: &str, path: &str) -> String {
     if path.starts_with("http://") || path.starts_with("https://") {
         path.to_string()
     } else {

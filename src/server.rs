@@ -303,13 +303,13 @@ pub async fn run(config: Config) -> Result<()> {
         .route_service("/robots.txt", ServeFile::new("static/robots.txt"))
         .route_service("/manifest.json", ServeFile::new("static/manifest.json"))
         // Protected routes (auth required)
-        .nest_service(
+        .nest(
             "/uploads",
-            tower::ServiceBuilder::new()
+            Router::new()
+                .fallback_service(ServeDir::new(config.upload_path.clone()))
                 .layer(middleware::map_response(|response: Response<_>| async {
                     media::forbid_svg_scripts(response)
-                }))
-                .service(ServeDir::new(config.upload_path.clone())),
+                })),
         )
         .route("/", get(home))
         .route("/library", get(library_page))
