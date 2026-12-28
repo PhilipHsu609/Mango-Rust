@@ -155,6 +155,19 @@ body {
   padding-inline: max(0.75rem, env(safe-area-inset-left)) max(0.75rem, env(safe-area-inset-right));
 }
 
+/* The space left and right of a page */
+:root {
+  --gutter: 0.75rem;
+}
+@media (width >= 48rem) {
+  :root {
+    --gutter: clamp(1.5rem, 3vw, 4rem);
+  }
+}
+@utility px-page {
+  padding-inline: var(--gutter);
+}
+
 @utility no-scrollbar {
   /* Keep the scrollbar for mouse users, who have no other way to scroll sideways. */
   @media (pointer: coarse) {
@@ -245,25 +258,31 @@ dialog::backdrop {
 }
 @media (width >= 48rem) {
   .main-nav {
+    --bar: 4rem;
     position: sticky;
     inset: 0 0 auto;
-    height: 3.5rem;
+    height: var(--bar);
     gap: 0.5rem;
-    padding: 0 1.5rem;
+    /* The icons line up with the page below */
+    padding: 0 calc(var(--gutter) - 0.75rem);
     background: var(--color-base-100);
   }
   .main-nav > * {
     flex: none;
     flex-direction: row;
+    gap: 0.5rem;
     padding: 0 0.75rem;
-    font-size: 0.875rem;
+    font-size: 1rem;
   }
   .main-nav .icon {
-    width: 1.125rem;
-    height: 1.125rem;
+    width: 1.25rem;
+    height: 1.25rem;
   }
   .with-nav {
     padding-bottom: 2rem;
+  }
+  :root:has(.with-nav) {
+    scroll-padding: 8rem 0 2rem;
   }
 }
 
@@ -278,6 +297,12 @@ dialog::backdrop {
   .card-grid {
     grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
     gap: 1.25rem 1rem;
+  }
+}
+@media (width >= 48rem) {
+  .card-grid {
+    grid-template-columns: repeat(auto-fill, minmax(clamp(10rem, 10vw, 14rem), 1fr));
+    gap: 1.75rem 1.25rem;
   }
 }
 /* Positioned, so its hidden text for screen readers scrolls with the card. Otherwise
@@ -331,6 +356,11 @@ dialog::backdrop {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 13.5rem;
 }
+@media (width >= 48rem) {
+  #titles > :nth-child(n + 40) {
+    contain-intrinsic-block-size: auto 20rem;
+  }
+}
 .cover.is-read img {
   opacity: 0.5;
 }
@@ -382,7 +412,7 @@ dialog::backdrop {
   z-index: 20;
   display: flex;
   gap: 0.5rem;
-  padding: calc(env(safe-area-inset-top) + 0.5rem) 0.75rem 0.5rem;
+  padding: calc(env(safe-area-inset-top) + 0.5rem) var(--gutter) 0.5rem;
   background: var(--color-base-100);
 }
 .home-row {
@@ -393,7 +423,7 @@ dialog::backdrop {
 }
 .home-row > h2 {
   margin-bottom: 0.5rem;
-  padding-inline: 0.75rem;
+  padding-inline: var(--gutter);
   font-size: 1.125rem;
   font-weight: 600;
 }
@@ -401,31 +431,62 @@ dialog::backdrop {
   display: flex;
   gap: 0.625rem;
   overflow-x: auto;
-  padding-inline: 0.75rem;
-  scroll-padding-inline: 0.75rem;
-  scroll-snap-type: x proximity;
+  padding-inline: var(--gutter);
+  scroll-padding-inline: var(--gutter);
   @apply no-scrollbar;
+}
+@media (pointer: coarse) {
+  .row-scroller {
+    scroll-snap-type: x proximity;
+  }
+}
+/* static/js/app.js moves the rows with the mouse */
+@media (pointer: fine) {
+  .row-scroller {
+    user-select: none;
+  }
+  .row-scroller.dragging * {
+    cursor: grabbing;
+  }
 }
 .row-cards > li {
   width: 7rem;
   flex-shrink: 0;
   scroll-snap-align: start;
 }
+.continue-card {
+  --cover: 9rem;
+  width: min(82vw, 24rem);
+  height: var(--cover);
+}
+.continue-card img {
+  width: calc(var(--cover) * 2 / 3);
+  height: 100%;
+}
 @media (width >= 48rem) {
   .toolbar {
-    top: 3.5rem;
-    padding-inline: 1.5rem;
+    top: 4rem;
+    padding-block: 0.75rem 1rem;
+  }
+  .toolbar .input {
+    max-width: 40rem;
   }
   .home-row > h2 {
-    padding-inline: 1.5rem;
+    margin-bottom: 0.75rem;
+    font-size: 1.375rem;
   }
   .row-scroller {
-    gap: 1rem;
-    padding-inline: 1.5rem;
-    scroll-padding-inline: 1.5rem;
+    gap: 1.25rem;
+    padding-bottom: 0.5rem;
+  }
+  /* The covers grow with the window, so that the three rows fill its height:
+     28rem is everything on the page but the covers. */
+  .continue-card {
+    --cover: clamp(9rem, 15dvh, 14rem);
+    width: calc(var(--cover) * 2 / 3 + 19rem);
   }
   .row-cards > li {
-    width: 10rem;
+    width: clamp(10rem, (85dvh - 28rem) / 3, 18rem);
   }
 }
 

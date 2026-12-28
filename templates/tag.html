@@ -5,7 +5,7 @@
 {% block title %}{{ tag }}{% endblock %}
 
 {% block content %}
-<div class="flex items-center gap-1 px-3 pt-safe md:px-6">
+<div class="flex items-center gap-1 px-page pt-safe">
   <a href="{{ crate::base_url() }}tags" data-back aria-label="Back" class="btn btn-ghost -ml-2 size-11 p-0">{% call icon::back() %}</a>
   <h1 class="min-w-0 flex-1 py-3 text-xl leading-tight font-bold wrap-anywhere">{{ tag }}</h1>
 </div>
@@ -16,7 +16,7 @@
   </label>
   <button type="button" data-open-sheet="sort-sheet" aria-label="Sort" class="btn btn-square">{% call icon::sort() %}</button>
 </search>
-<div class="px-3 md:px-6">
+<div class="px-page">
   <p id="search-status" role="status" class="mb-3 text-sm text-dim" hidden></p>
   <ul id="titles" role="list" class="card-grid" data-sort-in-address>
     {% for title in titles %}{% call cards::title_card(title, "", loop.index <= 12) %}{% endfor %}

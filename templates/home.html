@@ -29,9 +29,9 @@
   <h2 id="continue-title">Continue reading</h2>
   <ul role="list" class="row-scroller">
     {% for entry in continue_reading %}
-    <li class="relative flex w-[82vw] max-w-sm shrink-0 snap-start overflow-hidden rounded-box bg-base-200">
+    <li class="continue-card relative flex shrink-0 snap-start overflow-hidden rounded-box bg-base-200">
       <a href="{{ crate::base_url() }}reader/{{ entry.title_id }}/{{ entry.id }}" class="flex min-w-0 flex-1 gap-3">
-        <img src="{{ entry.cover_url }}" alt="" width="96" height="144"{% if loop.index > 3 %} loading="lazy"{% endif %} class="h-36 w-24 shrink-0 bg-base-300 object-cover">
+        <img src="{{ entry.cover_url }}" alt="" width="96" height="144"{% if loop.index > 6 %} loading="lazy"{% endif %} class="shrink-0 bg-base-300 object-cover">
         <span class="flex min-w-0 flex-1 flex-col py-3 pr-12">
           <span class="line-clamp-2 leading-snug font-semibold">{{ entry.name }}</span>
           <span class="truncate text-sm text-dim">{{ entry.title_name }}</span>

@@ -3,7 +3,7 @@
 {% block title %}Tags{% endblock %}
 
 {% block content %}
-<div class="px-3 pt-safe md:px-6">
+<div class="px-page pt-safe">
   <h1 class="py-4 text-xl font-bold">Tags</h1>
   {% if tags.is_empty() %}
   <p class="py-16 text-center text-dim">No tags yet.{% if nav.is_admin %} Add them from the options of a title.{% endif %}</p>

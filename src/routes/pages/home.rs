@@ -9,7 +9,7 @@ use crate::{
     error::Result,
     library::reading::{
         can_start_reading, group_recent_entries, title_progress_percent, RecentEntry,
-        StartReadingProfile, RECENT_ITEMS_LIMIT,
+        StartReadingProfile,
     },
     routes::{
         cards::{EntryCard, TitleCard},
@@ -19,7 +19,8 @@ use crate::{
 };
 
 const CONTINUE_LIMIT: usize = 12;
-const START_LIMIT: usize = 12;
+/// Enough to reach the right edge of a wide screen.
+const ROW_LIMIT: usize = 24;
 const RECENT_SECONDS: i64 = 30 * 24 * 60 * 60;
 
 /// A card in one of the home rows.
@@ -94,7 +95,7 @@ pub async fn home(State(state): State<AppState>, user: User) -> Result<Html<Stri
         .map(|(_, title, entry)| entry_card(title, entry))
         .collect();
 
-    let recently_added = group_recent_entries(recent, RECENT_ITEMS_LIMIT)
+    let recently_added = group_recent_entries(recent, ROW_LIMIT)
         .into_iter()
         .map(|group| {
             let (title_index, entry_index) = group.item;
@@ -121,7 +122,7 @@ pub async fn home(State(state): State<AppState>, user: User) -> Result<Html<Stri
         }
     }
     let start_reading = unread
-        .choose_multiple(&mut rand::thread_rng(), START_LIMIT)
+        .choose_multiple(&mut rand::thread_rng(), ROW_LIMIT)
         .map(|&title_index| {
             let title = titles[title_index];
             match title

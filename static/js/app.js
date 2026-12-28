@@ -77,6 +77,71 @@ const send = async (method, url, body) => {
 		history.replaceState(history.state, '', location.pathname + location.hash);
 	}
 
+	// ---------- rows that scroll sideways, moved with the mouse ----------
+
+	// A turn of the wheel belongs to the row it started on until the wheel rests.
+	// Turns that start elsewhere, or on a row that is at its end, scroll the page.
+	const PIXELS = [1, 40, innerWidth]; // per unit of `deltaMode`: pixels, lines, pages
+	let turning = null;
+	let goal = 0;
+	let lastWheel = -Infinity;
+	const end = row => row.scrollWidth - row.clientWidth;
+	addEventListener('wheel', event => {
+		const rested = event.timeStamp - lastWheel > 300;
+		lastWheel = event.timeStamp;
+		if (!rested) return;
+		const row = event.target.closest?.('.row-scroller');
+		turning = row && (event.deltaY > 0 ? row.scrollLeft < end(row) - 1 : row.scrollLeft > 0) ? row : null;
+		goal = row?.scrollLeft;
+	}, { capture: true, passive: true });
+
+	document.querySelectorAll('.row-scroller').forEach(row => {
+		row.addEventListener('wheel', event => {
+			const sideways = event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY);
+			if (turning !== row || sideways || event.ctrlKey) return;
+			event.preventDefault();
+			const distance = event.deltaY * PIXELS[event.deltaMode];
+			// A notch of a mouse wheel moves about a card; touchpads send many small steps.
+			const notch = Math.abs(distance) >= 50;
+			goal = Math.max(0, Math.min(end(row), goal + distance * (notch ? 2 : 1)));
+			const smooth = notch && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+			row.scrollTo({ left: goal, behavior: smooth ? 'smooth' : 'instant' });
+		}, { passive: false });
+
+		let start = null; // where the mouse button went down
+		let dragged = false;
+		row.addEventListener('pointerdown', event => {
+			dragged = false;
+			start = event.pointerType === 'mouse' && event.button === 0 ? { x: event.clientX, left: row.scrollLeft } : null;
+		});
+		row.addEventListener('pointermove', event => {
+			if (!start) return;
+			const distance = event.clientX - start.x;
+			if (!dragged) {
+				if (Math.abs(distance) < 6) return;
+				dragged = true;
+				row.setPointerCapture(event.pointerId);
+				row.classList.add('dragging');
+			}
+			row.scrollTo({ left: start.left - distance, behavior: 'instant' });
+		});
+		const release = () => {
+			start = null;
+			row.classList.remove('dragging');
+		};
+		row.addEventListener('pointerup', release);
+		row.addEventListener('pointercancel', release);
+		// Otherwise the browser drags the link or cover under the mouse instead ...
+		row.addEventListener('dragstart', event => event.preventDefault());
+		// ... and letting go opens it.
+		row.addEventListener('click', event => {
+			if (!dragged) return;
+			dragged = false;
+			event.preventDefault();
+			event.stopPropagation();
+		}, true);
+	});
+
 	// ---------- theme picker ----------
 
 	const saved = { palette: localStorage.getItem('palette') ?? 'catppuccin', theme: localStorage.getItem('theme') ?? 'dark' };
