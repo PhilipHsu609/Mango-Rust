@@ -7,13 +7,13 @@
   <meta name="description" content="Mango - Manga Server and Web Reader">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   {% include "partials/theme.html" %}
-  <link rel="stylesheet" href="{{ crate::base_url() }}static/dist/css/app.css?v=8">
+  <link rel="stylesheet" href="{{ crate::base_url() }}static/dist/css/app.css?v=9">
   <link rel="expect" href="#first-screen" blocking="render">
   <link rel="icon" href="{{ crate::base_url() }}static/favicon.ico">
   <link rel="apple-touch-icon" href="{{ crate::base_url() }}static/img/icons/apple-touch-icon.png">
   <link rel="manifest" href="{{ crate::base_url() }}static/manifest.json">
   <script defer src="{{ crate::base_url() }}static/js/sheet.js?v=3"></script>
-  <script defer src="{{ crate::base_url() }}static/js/app.js?v=4"></script>
+  <script defer src="{{ crate::base_url() }}static/js/app.js?v=5"></script>
   {% block scripts %}{% endblock %}
 </head>
 
@@ -31,7 +31,7 @@
     {% endif %}
   </nav>
 
-  <main id="content" tabindex="-1" class="outline-none mx-auto max-w-7xl">
+  <main id="content" tabindex="-1" class="outline-none">
     {% block content %}{% endblock %}
   </main>
 

@@ -5,7 +5,7 @@
 {% block title %}{{ title.name }}{% endblock %}
 
 {% block content %}
-<div class="px-3 pt-safe md:px-6" data-title-page="{{ title.id }}">
+<div class="px-page pt-safe" data-title-page="{{ title.id }}">
   {% if !title.parents.is_empty() %}
   <nav aria-label="Breadcrumb" class="breadcrumbs pt-3 text-sm">
     <ol>
