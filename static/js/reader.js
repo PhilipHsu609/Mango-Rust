@@ -307,6 +307,7 @@
 		showSingle(side);
 	};
 
+	const applyGap = () => root.style.setProperty('--page-gap', `${prefs.gap}px`);
 	const applyMode = () => {
 		const paged = prefs.mode === 'paged';
 		pages.hidden = $('end').hidden = paged;
@@ -321,7 +322,7 @@
 		});
 		$('cover-alone').closest('label').hidden = !prefs.double;
 		single.dataset.fit = prefs.fit;
-		root.style.setProperty('--page-gap', `${prefs.gap}px`);
+		applyGap();
 		if (paged) {
 			showSingle();
 		} else {
@@ -395,14 +396,14 @@
 		localStorage.setItem('mode', prefs.mode);
 		applyMode();
 	}));
-	const setting = (id, name, key, read) => {
+	const setting = (id, name, key, read, apply = applyMode) => {
 		const input = $(id);
 		if (input.type === 'checkbox') input.checked = prefs[name];
 		else input.value = prefs[name];
 		input.addEventListener('input', () => {
 			prefs[name] = read(input);
 			localStorage.setItem(key, prefs[name]);
-			applyMode();
+			apply();
 			showValues();
 		});
 	};
@@ -410,7 +411,8 @@
 		$('gap-value').textContent = `${prefs.gap} px`;
 		$('preload-value').textContent = prefs.preload;
 	};
-	setting('gap', 'gap', 'margin', input => Number(input.value));
+	// In scroll mode the pages move, so the current one has to be found again.
+	setting('gap', 'gap', 'margin', input => Number(input.value), () => (prefs.mode === 'paged' ? applyGap() : applyMode()));
 	setting('fit', 'fit', 'fitType', input => input.value);
 	setting('preload', 'preload', 'preloadLookahead', input => Number(input.value));
 	setting('double-pages', 'double', 'doublePages', input => input.checked);
