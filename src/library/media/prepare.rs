@@ -45,7 +45,8 @@ impl Drop for Job {
     }
 }
 
-/// Store the thumbnail and page dimensions of every entry that lacks them.
+/// Store the thumbnail and page dimensions of every entry that lacks them, and
+/// replace small thumbnails.
 /// Does nothing while another run is active.
 async fn prepare_entries(library: &SharedLibrary, storage: &Storage) -> Result<()> {
     match Job::begin() {
@@ -145,6 +146,7 @@ mod tests {
     use arc_swap::ArcSwap;
 
     use super::*;
+    use crate::library::media::get_thumbnail;
     use crate::library::{test_support, Library};
 
     fn image(width: u32, height: u32) -> Vec<u8> {
@@ -160,7 +162,7 @@ mod tests {
         let (temp, config, storage) = test_support::scan_config(false).await;
         let title = config.library_path.join("Title");
         std::fs::create_dir_all(title.join("Folder")).unwrap();
-        std::fs::write(title.join("Folder/1.png"), image(300, 400)).unwrap();
+        std::fs::write(title.join("Folder/1.png"), image(600, 900)).unwrap();
         std::fs::write(title.join("Folder/2.png"), image(500, 200)).unwrap();
         std::fs::File::create(title.join("Broken.zip"))
             .unwrap()
@@ -193,13 +195,33 @@ mod tests {
             .iter()
             .map(|page| (page.width, page.height))
             .collect();
-        assert_eq!(sizes, [(300, 400), (500, 200)]);
+        assert_eq!(sizes, [(600, 900), (500, 200)]);
         assert_eq!(prepare_progress(), None);
 
         // Nothing left to do, so a second run does not pause for any entry.
         let start = std::time::Instant::now();
         prepare_entries(&shared, &storage).await.unwrap();
         assert!(start.elapsed() < PAUSE);
+
+        // A cover from before covers became larger is used until it is replaced.
+        for statement in [
+            "UPDATE thumbnails SET data = x'00'",
+            "INSERT INTO small_covers SELECT id FROM thumbnails",
+        ] {
+            sqlx::query(statement)
+                .execute(storage.pool())
+                .await
+                .unwrap();
+        }
+        let cover = || get_thumbnail(&entry.id, storage.pool());
+        let (data, _, small) = cover().await.unwrap().unwrap();
+        assert_eq!((data, small), (vec![0], true));
+        prepare_entries(&shared, &storage).await.unwrap();
+        let (data, _, small) = cover().await.unwrap().unwrap();
+        assert_eq!(
+            (crate::library::media::image_dimensions(&data), small),
+            (Some((400, 600)), false)
+        );
 
         // Running at once, before the background task was scheduled.
         start_preparation(shared, storage);

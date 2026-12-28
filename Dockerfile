@@ -33,9 +33,6 @@ COPY src ./src
 COPY templates ./templates
 COPY static ./static
 
-# Copy SQLx metadata used by compile-time query checks.
-COPY .sqlx ./.sqlx
-
 # Build frontend assets
 RUN npm run build
 

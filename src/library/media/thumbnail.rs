@@ -4,6 +4,11 @@ use tokio::sync::Semaphore;
 
 use super::{get_page, image_dimensions};
 
+/// Width of covers: sharp on phones and large windows.
+const COVER_WIDTH: u32 = 400;
+/// Width of the pages in the page strip of the reader
+pub const PREVIEW_WIDTH: u32 = 200;
+
 /// Generate thumbnail from first page
 /// Returns (thumbnail_data, mime_type, size)
 pub async fn generate_thumbnail(
@@ -27,7 +32,7 @@ pub async fn generate_thumbnail(
         }
     };
 
-    let buffer = match shrink(page_data).await {
+    let buffer = match shrink(page_data, COVER_WIDTH).await {
         Ok(buffer) => buffer,
         Err(e) => {
             tracing::warn!("Failed to make thumbnail of {}: {}", entry.title, e);
@@ -47,16 +52,22 @@ pub async fn generate_thumbnail(
         .to_string();
 
     // Save to database
-    sqlx::query!(
+    let mut transaction = db.begin().await?;
+    sqlx::query(
         "INSERT OR REPLACE INTO thumbnails (id, data, filename, mime, size) VALUES (?, ?, ?, ?, ?)",
-        entry.id,
-        buffer,
-        filename,
-        mime,
-        size
     )
-    .execute(db)
+    .bind(&entry.id)
+    .bind(&buffer)
+    .bind(filename)
+    .bind(&mime)
+    .bind(size)
+    .execute(&mut *transaction)
     .await?;
+    sqlx::query("DELETE FROM small_covers WHERE id = ?")
+        .bind(&entry.id)
+        .execute(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
 
     Ok(Some((buffer, mime, size as usize)))
 }
@@ -76,8 +87,8 @@ fn decoding_cost((width, height): (u32, u32)) -> Option<u32> {
         .filter(|cost| *cost <= DECODING_BUDGET)
 }
 
-/// Scale a page down to a JPEG 200 pixels wide, or 300 high if it is landscape.
-pub async fn shrink(page: Vec<u8>) -> Result<Vec<u8>> {
+/// Scale a page down to a JPEG of this width, or 1.5 times as high if it is landscape.
+pub async fn shrink(page: Vec<u8>, width: u32) -> Result<Vec<u8>> {
     let size = image_dimensions(&page)
         .ok_or_else(|| Error::Internal("Failed to scale image: unknown size".to_string()))?;
     let cost = decoding_cost(size).ok_or_else(|| {
@@ -96,9 +107,9 @@ pub async fn shrink(page: Vec<u8>) -> Result<Vec<u8>> {
         let _budget = budget;
         let mut img = image::load_from_memory(&page)?;
         let (width, height) = if img.height() > img.width() {
-            (200, u32::MAX)
+            (width, u32::MAX)
         } else {
-            (u32::MAX, 300)
+            (u32::MAX, width * 3 / 2)
         };
         let mut buffer = std::io::Cursor::new(Vec::new());
         // The precise filter takes seconds on huge pages, so a fast one goes first
@@ -106,8 +117,10 @@ pub async fn shrink(page: Vec<u8>) -> Result<Vec<u8>> {
         if cost > HUGE_PAGE {
             img = img.thumbnail(width.saturating_mul(4), height.saturating_mul(4));
         }
-        img.resize(width, height, image::imageops::FilterType::Lanczos3)
-            .write_to(&mut buffer, image::ImageFormat::Jpeg)?;
+        if img.width() > width || img.height() > height {
+            img = img.resize(width, height, image::imageops::FilterType::Lanczos3);
+        }
+        img.write_to(&mut buffer, image::ImageFormat::Jpeg)?;
         Ok(buffer.into_inner())
     };
     // Decoding and resizing takes long enough to hold up other requests.
@@ -117,16 +130,18 @@ pub async fn shrink(page: Vec<u8>) -> Result<Vec<u8>> {
         .map_err(|e| Error::Internal(format!("Failed to scale image: {e}")))
 }
 
-/// Get thumbnail from database
+/// A thumbnail from the database: the image, its type, and whether it is a small
+/// one that will be replaced.
 pub async fn get_thumbnail(
     entry_id: &str,
     db: &sqlx::SqlitePool,
-) -> Result<Option<(Vec<u8>, String)>> {
-    let result = sqlx::query!("SELECT data, mime FROM thumbnails WHERE id = ?", entry_id)
-        .fetch_optional(db)
-        .await?;
-
-    Ok(result.map(|row| (row.data, row.mime)))
+) -> Result<Option<(Vec<u8>, String, bool)>> {
+    Ok(sqlx::query_as(
+        "SELECT data, mime, id IN (SELECT id FROM small_covers) FROM thumbnails WHERE id = ?",
+    )
+    .bind(entry_id)
+    .fetch_optional(db)
+    .await?)
 }
 
 #[cfg(test)]
