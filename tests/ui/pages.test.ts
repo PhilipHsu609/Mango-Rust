@@ -1,5 +1,5 @@
 import { expect, signIn, test } from './fixtures';
-import { titleByName } from '../helpers/catalog';
+import { catalog, titleByName } from '../helpers/catalog';
 import { writeVolumes } from '../helpers/library';
 import { ADMIN } from '../helpers/server';
 
@@ -25,6 +25,17 @@ for (const path of [
     expect(small).toEqual([]);
   });
 }
+
+test('Home fits the screen with read books beyond its edge', async ({ page, user }) => {
+  for (const title of (await catalog(user)).titles.filter(({ title }) => title.startsWith('Filler'))) {
+    await expect(await user.put(`/api/progress/${title.id}/1?eid=${title.entries[0].id}`)).toBeOK();
+  }
+  await page.setViewportSize({ width: 390, height: 763 });
+  await page.goto('/');
+  const read = page.getByRole('region', { name: 'Recently added' }).getByRole('listitem').filter({ hasText: /Read$/ });
+  await expect(read.last()).not.toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+});
 
 test('Admin follows a scan and the thumbnail job to their end', async ({ context, launch, page, playwright }) => {
   // The job goes easy on the disk, about one book per second, so keep it short.
