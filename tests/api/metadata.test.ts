@@ -1,131 +1,96 @@
-import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { beforeAll, describe, expect, inject, it } from 'vitest';
-import { api, login } from './client';
-import { book, catalog, CatalogTitle, entryByVolume, TITLE_NAMES, titleByName } from '../helpers/catalog';
-import { startServer, type TestServer } from '../helpers/server';
+import { expect, signIn, test } from '../fixtures';
+import { book, catalog, entryByVolume, TITLE_NAMES, titleByName } from '../helpers/catalog';
+import { writeVolumes } from '../helpers/library';
+import { ADMIN } from '../helpers/server';
 
-describe('Title metadata API', () => {
-  beforeAll(async () => { await login(); });
-
-  it.each([
+test.describe('Title metadata API', () => {
+  for (const path of [
     '/api/admin/display_name/nonexistent-title/name',
     '/api/admin/sort_title/nonexistent-title?name=ignored',
-  ])('returns the Mango JSON error for %s', async (path) => {
-    const response = await api.put(path);
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ success: false, error: 'Nil assertion failed' });
-  });
+  ]) {
+    test(`returns the Mango JSON error for ${path}`, async ({ admin }) => {
+      const response = await admin.put(path);
+      expect(response.status()).toBe(200);
+      expect(await response.json()).toEqual({ success: false, error: 'Nil assertion failed' });
+    });
+  }
 
-  it('persists decoded display names for API and HTML readers', async () => {
-    const title = await titleByName('Test Manga Echo');
-    const displayName = 'Contract Display & Volume';
+  test('persists decoded display names for API and HTML readers', async ({ admin }) => {
+    const title = await titleByName(admin, 'Test Manga Echo');
+    const rename = (name: string) => admin.put(`/api/admin/display_name/${title.id}/${encodeURIComponent(name)}`);
     try {
-      const response = await api.put(`/api/admin/display_name/${encodeURIComponent(title.id)}/${encodeURIComponent(displayName)}`);
-      expect(response.status).toBe(200);
+      const response = await rename('Contract Display & Volume');
+      expect(response.status()).toBe(200);
       expect(await response.json()).toEqual({ success: true });
-      expect((await book(title.id, '?depth=0')).display_name).toBe(displayName);
-      const page = await api.get(`/book/${encodeURIComponent(title.id)}`);
-      expect(page.status).toBe(200);
+      expect((await book(admin, title.id, '?depth=0')).display_name).toBe('Contract Display & Volume');
+      const page = await admin.get(`/book/${title.id}`);
+      expect(page.status()).toBe(200);
       expect(await page.text()).toContain('Contract Display &amp; Volume');
     } finally {
-      await api.put(`/api/admin/display_name/${encodeURIComponent(title.id)}/${encodeURIComponent(title.display_name)}`);
+      await rename(title.display_name);
     }
   });
 
-  it('persists sort-title overrides and changes the complete library order', async () => {
-    const title = await titleByName('Test Manga Golf');
+  test('persists sort-title overrides and changes the complete library order', async ({ admin }) => {
+    const { id } = await titleByName(admin, 'Test Manga Golf');
     try {
-      const response = await api.put(`/api/admin/sort_title/${encodeURIComponent(title.id)}?name=Aardvark`);
-      expect(response.status).toBe(200);
+      const response = await admin.put(`/api/admin/sort_title/${id}?name=Aardvark`);
+      expect(response.status()).toBe(200);
       expect(await response.json()).toEqual({ success: true });
-      expect((await book(title.id, '?depth=0')).sort_title).toBe('Aardvark');
-      expect((await catalog('?depth=0')).titles.map((item) => item.title)).toEqual([
-        'Test Manga Golf', ...TITLE_NAMES.filter((name) => name !== 'Test Manga Golf'),
+      expect((await book(admin, id, '?depth=0')).sort_title).toBe('Aardvark');
+      expect((await catalog(admin, '?depth=0')).titles.map(title => title.title)).toEqual([
+        'Test Manga Golf', ...TITLE_NAMES.slice(0, -1),
       ]);
     } finally {
-      await api.put(`/api/admin/sort_title/${encodeURIComponent(title.id)}`);
+      await admin.put(`/api/admin/sort_title/${id}`);
     }
   });
 
-  it('does not apply an entry sort-title override through the wrong title', async () => {
-    const requestedTitle = await titleByName('Test Manga Alpha');
-    const { title: owner, entry } = await entryByVolume('Test Manga Beta');
+  test('does not apply an entry sort-title override through the wrong title', async ({ admin }) => {
+    const other = await titleByName(admin, 'Test Manga Alpha');
+    const { title: owner, entry } = await entryByVolume(admin, 'Test Manga Beta');
     try {
-      const response = await api.put(`/api/admin/sort_title/${encodeURIComponent(requestedTitle.id)}?eid=${encodeURIComponent(entry.id)}&name=Must%20Not%20Be%20Applied`);
-      expect(response.status).toBe(200);
+      const response = await admin.put(`/api/admin/sort_title/${other.id}?eid=${entry.id}&name=Must%20Not%20Be%20Applied`);
+      expect(response.status()).toBe(200);
       expect(await response.json()).toEqual({ success: true });
-      expect((await book(owner.id)).entries.find((candidate) => candidate.id === entry.id)?.sort_title).toBe(entry.sort_title);
+      expect((await book(admin, owner.id)).entries.find(({ id }) => id === entry.id)?.sort_title).toBe(entry.sort_title);
     } finally {
-      await api.put(`/api/admin/sort_title/${encodeURIComponent(owner.id)}?eid=${encodeURIComponent(entry.id)}`);
+      await admin.put(`/api/admin/sort_title/${owner.id}?eid=${entry.id}`);
     }
   });
 
-  it('persists and serves title and entry cover uploads and exposes the entry cover in OPDS', async () => {
-    const libraryPath = await mkdtemp(join(tmpdir(), 'mango-cover-test-'));
-    let server: TestServer | undefined;
-    try {
-      const titleName = 'Test Manga Alpha';
-      await mkdir(join(libraryPath, titleName));
-      const archive = `${titleName} Vol.01.zip`;
-      await copyFile(join(inject('libraryPath'), titleName, archive), join(libraryPath, titleName, archive));
-      server = await startServer({ libraryPath });
-      const loginResponse = await fetch(`${server.url}/api/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: 'testuser', password: 'testpass123' }),
+  test('persists and serves title and entry cover uploads and exposes the entry cover in OPDS', async ({ launch, playwright }) => {
+    const server = await launch({ library: directory => writeVolumes(directory, { 'Test Manga Alpha': 1 }) });
+    const admin = await signIn(playwright, server, ADMIN);
+    const visitor = await playwright.request.newContext({ baseURL: server.url, maxRedirects: 0 });
+    const { title, entry } = await entryByVolume(admin, 'Test Manga Alpha');
+    const upload = async (content: Buffer, mimeType: string, params = {}) => {
+      const response = await admin.post('/api/admin/upload/cover', {
+        params: { tid: title.id, ...params },
+        multipart: { file: { name: mimeType === 'image/png' ? 'cover.png' : 'cover.svg', mimeType, buffer: content } },
       });
-      expect(loginResponse.status).toBe(200);
-      const cookie = loginResponse.headers.get('set-cookie')!.split(';')[0];
-      const libraryResponse = await fetch(`${server.url}/api/library`, { headers: { Cookie: cookie } });
-      expect(libraryResponse.status).toBe(200);
-      const library: { titles: CatalogTitle[] } = await libraryResponse.json();
-      const title = library.titles.find((candidate) => candidate.title === titleName)!;
-      const entry = title.entries.find((candidate) => candidate.title === `${titleName} Vol.01`)!;
-      const images = [
-        '<svg xmlns="http://www.w3.org/2000/svg"><title>title cover</title></svg>',
-        '<svg xmlns="http://www.w3.org/2000/svg"><title>entry cover</title></svg>',
-      ];
-      const uploadUrl = `${server.url}/api/admin/upload/cover?tid=${encodeURIComponent(title.id)}`;
-      for (const [file, error] of [
-        [new Blob(['<html><script>alert(1)</script></html>']), 'not an image'],
-        [new Blob([new Uint8Array(33 * 1024 * 1024)]), 'up to 32 MB'],
-      ] as const) {
-        const form = new FormData();
-        form.append('file', file, 'cover.png');
-        const refusedUpload = await fetch(uploadUrl, { method: 'POST', headers: { Cookie: cookie }, body: form });
-        expect(await refusedUpload.json()).toMatchObject({ success: false, error: expect.stringContaining(error) });
-      }
-      for (const [index, image] of images.entries()) {
-        const form = new FormData();
-        form.append('file', new Blob([image], { type: 'image/svg+xml' }), 'cover.svg');
-        const entryQuery = index === 1 ? `&eid=${encodeURIComponent(entry.id)}` : '';
-        const upload = await fetch(`${server.url}/api/admin/upload/cover?tid=${encodeURIComponent(title.id)}${entryQuery}`, {
-          method: 'POST', headers: { Cookie: cookie }, body: form,
-        });
-        expect(upload.status).toBe(200);
-        expect(await upload.json()).toEqual({ success: true });
-        const detailResponse = await fetch(`${server.url}/api/book/${encodeURIComponent(title.id)}`, { headers: { Cookie: cookie } });
-        expect(detailResponse.status).toBe(200);
-        const detail: CatalogTitle = await detailResponse.json();
-        const coverUrl = index === 0 ? detail.cover_url : detail.entries.find((candidate) => candidate.id === entry.id)!.cover_url;
-        const imageUrl = new URL(coverUrl, server.url);
-        const refused = await fetch(imageUrl, { redirect: 'manual' });
-        expect(refused.status).toBe(303);
-        expect(refused.headers.get('location')).toBe('/login');
-        const imageResponse = await fetch(imageUrl, { headers: { Cookie: cookie } });
-        expect(imageResponse.status).toBe(200);
-        expect(imageResponse.headers.get('content-security-policy')).toMatch(/^sandbox; default-src 'none';/);
-        expect(await imageResponse.text()).toBe(image);
-        if (index === 1) {
-          const feed = await fetch(`${server.url}/opds/book/${encodeURIComponent(title.id)}`, { headers: { Cookie: cookie } });
-          expect(feed.status).toBe(200);
-          expect(await feed.text()).toContain(coverUrl);
-        }
-      }
-    } finally {
-      try { await server?.close(); } finally { await rm(libraryPath, { recursive: true, force: true }); }
+      expect(response.status()).toBe(200);
+      return response.json();
+    };
+
+    expect(await upload(Buffer.from('<html><script>alert(1)</script></html>'), 'image/png'))
+      .toMatchObject({ success: false, error: expect.stringContaining('not an image') });
+    expect(await upload(Buffer.alloc(33 * 1024 * 1024), 'image/png'))
+      .toMatchObject({ success: false, error: expect.stringContaining('up to 32 MB') });
+
+    for (const kind of ['title', 'entry']) {
+      const image = `<svg xmlns="http://www.w3.org/2000/svg"><title>${kind} cover</title></svg>`;
+      expect(await upload(Buffer.from(image), 'image/svg+xml', kind === 'entry' ? { eid: entry.id } : {})).toEqual({ success: true });
+      const detail = await book(admin, title.id);
+      const coverUrl = kind === 'title' ? detail.cover_url : detail.entries[0].cover_url;
+      const refused = await visitor.get(coverUrl);
+      expect(refused.status()).toBe(303);
+      expect(refused.headers()['location']).toBe('/login');
+      const served = await admin.get(coverUrl);
+      expect(served.status()).toBe(200);
+      expect(served.headers()['content-security-policy']).toMatch(/^sandbox; default-src 'none';/);
+      expect(await served.text()).toBe(image);
+      if (kind === 'entry') expect(await (await admin.get(`/opds/book/${title.id}`)).text()).toContain(coverUrl);
     }
   });
 });

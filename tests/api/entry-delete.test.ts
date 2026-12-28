@@ -1,141 +1,85 @@
-import { appendFile, copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import type { CatalogTitle } from '../helpers/catalog';
-import { startServer, type TestServer } from '../helpers/server';
-import { REGULAR_USER, TEST_USER, type LoginCredentials } from '../helpers/test-users';
+import type { APIRequestContext } from '@playwright/test';
+import { expect, test } from '../fixtures';
+import { book, entryByVolume } from '../helpers/catalog';
+import { writeVolumes } from '../helpers/library';
+
+const ALPHA = 'Test Manga Alpha';
+const BETA = 'Test Manga Beta';
+
+test.use({ serverOptions: { library: directory => writeVolumes(directory, { [ALPHA]: 2, [BETA]: 1 }) } });
 
 interface DeletePreview {
   entry_name: string;
   size_bytes: number;
   mtime_ns: string;
   removes_title: boolean;
-  redirect: string;
 }
 
-const ALPHA = 'Test Manga Alpha';
-const BETA = 'Test Manga Beta';
+async function locate(api: APIRequestContext, titleName: string, volume: number) {
+  const { title, entry } = await entryByVolume(api, titleName, volume);
+  return { tid: title.id, eid: entry.id, url: `/api/admin/entry-delete/${title.id}/${entry.id}` };
+}
 
-describe('Archive entry delete API', () => {
-  let libraryPath: string;
-  let server: TestServer;
-  let admin: string;
-  let reader: string;
+async function preview(api: APIRequestContext, url: string): Promise<DeletePreview> {
+  const response = await api.get(url);
+  expect(response.status()).toBe(200);
+  expect(response.headers()).not.toHaveProperty('access-control-allow-origin');
+  return response.json();
+}
 
-  const request = (path: string, cookie: string, method = 'GET') =>
-    fetch(`${server.url}${path}`, { method, headers: { Cookie: cookie } });
+const remove = (api: APIRequestContext, url: string, shown: DeletePreview) =>
+  api.delete(url, { params: { size: shown.size_bytes, mtime_ns: shown.mtime_ns } });
 
-  const signIn = async (credentials: LoginCredentials): Promise<string> => {
-    const response = await fetch(`${server.url}/api/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(credentials),
-    });
-    expect(response.status).toBe(200);
-    return response.headers.get('set-cookie')!.split(';')[0];
-  };
-
-  const titles = async (): Promise<CatalogTitle[]> => {
-    const response = await request('/api/library', admin);
-    expect(response.status).toBe(200);
-    return ((await response.json()) as { titles: CatalogTitle[] }).titles;
-  };
-
-  const ids = async (titleName: string, volume: string): Promise<[string, string]> => {
-    const title = (await titles()).find((candidate) => candidate.title === titleName)!;
-    const entry = title.entries.find((candidate) => candidate.title === `${titleName} ${volume}`)!;
-    return [title.id, entry.id];
-  };
-
-  const preview = async (tid: string, eid: string): Promise<DeletePreview> => {
-    const response = await request(`/api/admin/entry-delete/${tid}/${eid}`, admin);
-    expect(response.status).toBe(200);
-    expect(response.headers.has('access-control-allow-origin')).toBe(false);
-    return response.json();
-  };
-
-  const remove = (tid: string, eid: string, shown: DeletePreview) =>
-    request(
-      `/api/admin/entry-delete/${tid}/${eid}?size=${shown.size_bytes}&mtime_ns=${encodeURIComponent(shown.mtime_ns)}`,
-      admin,
-      'DELETE',
-    );
-
-  beforeAll(async () => {
-    libraryPath = await mkdtemp(join(tmpdir(), 'mango-entry-delete-test-'));
-    for (const [titleName, volumes] of [[ALPHA, ['Vol.01', 'Vol.02']], [BETA, ['Vol.01']]] as const) {
-      await mkdir(join(libraryPath, titleName));
-      for (const volume of volumes) {
-        const archive = `${titleName} ${volume}.zip`;
-        await copyFile(join(inject('libraryPath'), titleName, archive), join(libraryPath, titleName, archive));
-      }
-    }
-    server = await startServer({ libraryPath });
-    admin = await signIn(TEST_USER);
-    reader = await signIn(REGULAR_USER);
-    const deadline = Date.now() + 10_000;
-    while ((await titles()).length < 2) {
-      if (Date.now() > deadline) throw new Error('The private library scan did not finish');
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
+test.describe('Archive entry delete API', () => {
+  test('refuses non-admins on both routes', async ({ admin, reader }) => {
+    const { url } = await locate(admin, ALPHA, 1);
+    expect((await reader.get(url)).status()).toBe(403);
+    expect((await reader.delete(`${url}?size=1&mtime_ns=1`)).status()).toBe(403);
   });
 
-  afterAll(async () => {
-    try { await server?.close(); } finally { await rm(libraryPath, { recursive: true, force: true }); }
-  });
-
-  it('refuses non-admins on both routes', async () => {
-    const [tid, eid] = await ids(ALPHA, 'Vol.01');
-    expect((await request(`/api/admin/entry-delete/${tid}/${eid}`, reader)).status).toBe(403);
-    expect((await request(`/api/admin/entry-delete/${tid}/${eid}?size=1&mtime_ns=1`, reader, 'DELETE')).status).toBe(403);
-  });
-
-  it('deletes an entry with the previewed values, then reports it gone', async () => {
-    const [tid, eid] = await ids(ALPHA, 'Vol.01');
-    const shown = await preview(tid, eid);
-    expect(shown.entry_name).toBe(`${ALPHA} Vol.01.zip`);
+  test('deletes an entry with the previewed values, then reports it gone', async ({ admin }) => {
+    const { tid, eid, url } = await locate(admin, ALPHA, 1);
+    const shown = await preview(admin, url);
+    expect(shown).toMatchObject({ entry_name: `${ALPHA} Vol.01.zip`, mtime_ns: expect.any(String), removes_title: false });
     expect(shown.size_bytes).toBeGreaterThan(0);
-    expect(typeof shown.mtime_ns).toBe('string');
-    expect(shown.removes_title).toBe(false);
 
-    const deleted = await remove(tid, eid, shown);
-    expect(deleted.status).toBe(200);
-    expect(deleted.headers.has('access-control-allow-origin')).toBe(false);
+    const deleted = await remove(admin, url, shown);
+    expect(deleted.status()).toBe(200);
+    expect(deleted.headers()).not.toHaveProperty('access-control-allow-origin');
     expect(await deleted.json()).toEqual({ success: true, removes_title: false, redirect: `/book/${tid}`, warnings: [] });
 
-    const detail: CatalogTitle = await (await request(`/api/book/${tid}`, admin)).json();
-    expect(detail.entries.map((entry) => entry.id)).not.toContain(eid);
-    const missing: { entries: { id: string }[] } = await (await request('/api/admin/entries/missing', admin)).json();
-    expect(JSON.stringify(missing)).not.toContain(eid);
+    expect((await book(admin, tid)).entries.map(entry => entry.id)).not.toContain(eid);
+    expect(await (await admin.get('/api/admin/entries/missing')).text()).not.toContain(eid);
 
-    const again = await remove(tid, eid, shown);
-    expect(again.status).toBe(404);
+    const again = await remove(admin, url, shown);
+    expect(again.status()).toBe(404);
     expect(await again.json()).toEqual({ success: false, error: 'Entry not found; it may already have been deleted' });
   });
 
-  it('keeps a file that changed after the preview', async () => {
-    const [tid, eid] = await ids(ALPHA, 'Vol.02');
-    const shown = await preview(tid, eid);
-    await appendFile(join(libraryPath, ALPHA, `${ALPHA} Vol.02.zip`), Buffer.from([0]));
-    const response = await remove(tid, eid, shown);
-    expect(response.status).toBe(409);
+  test('keeps a file that changed after the preview', async ({ admin, server }) => {
+    const { url } = await locate(admin, ALPHA, 2);
+    const shown = await preview(admin, url);
+    await appendFile(join(server.libraryPath, ALPHA, `${ALPHA} Vol.02.zip`), Buffer.from([0]));
+    const response = await remove(admin, url, shown);
+    expect(response.status()).toBe(409);
     expect(await response.json()).toEqual({ success: false, error: 'This file changed since you opened this dialog' });
   });
 
-  it('rejects confirmation values that are not numbers', async () => {
-    const [tid, eid] = await ids(ALPHA, 'Vol.02');
-    const response = await request(`/api/admin/entry-delete/${tid}/${eid}?size=1&mtime_ns=soon`, admin, 'DELETE');
-    expect(response.status).toBe(400);
+  test('rejects confirmation values that are not numbers', async ({ admin }) => {
+    const { url } = await locate(admin, ALPHA, 2);
+    const response = await admin.delete(`${url}?size=1&mtime_ns=soon`);
+    expect(response.status()).toBe(400);
     expect(await response.json()).toEqual({ success: false, error: 'Invalid confirmation values' });
   });
 
-  it('reports that deleting the last entry removes the title', async () => {
-    const [tid, eid] = await ids(BETA, 'Vol.01');
-    const shown = await preview(tid, eid);
+  test('reports that deleting the last entry removes the title', async ({ admin }) => {
+    const { url } = await locate(admin, BETA, 1);
+    const shown = await preview(admin, url);
     expect(shown.removes_title).toBe(true);
-    const response = await remove(tid, eid, shown);
-    expect(response.status).toBe(200);
+    const response = await remove(admin, url, shown);
+    expect(response.status()).toBe(200);
     expect(await response.json()).toMatchObject({ success: true, removes_title: true, redirect: '/library' });
   });
 });

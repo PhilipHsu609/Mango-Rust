@@ -64,8 +64,19 @@ ipnet = "2"  # Address ranges of trusted proxies
 [dev-dependencies]
 tempfile = "3.8"  # For test file isolation
 
-# Unoptimized, one password check takes seconds.
+# Unoptimized, password checks and covers take seconds, and the tests run against
+# this build.
 [profile.dev.package.blowfish]
 opt-level = 3
 [profile.dev.package.bcrypt]
+opt-level = 3
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
 opt-level = 3

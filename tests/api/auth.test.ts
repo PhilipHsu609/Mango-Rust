@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { api, login, logout, getSessionCookie, BASE_URL } from './client';
+import { expect, test } from '../fixtures';
 import { TITLE_NAMES } from '../helpers/catalog';
+import { ADMIN } from '../helpers/server';
 
 async function expectCatalog(response: Response) {
   expect(response.status).toBe(200);
@@ -9,14 +9,10 @@ async function expectCatalog(response: Response) {
   expect(library.titles.map((title: { title: string }) => title.title)).toEqual(TITLE_NAMES);
 }
 
-describe('Auth API', () => {
-  beforeEach(() => {
-    logout();
-  });
-
-  describe('POST /login', () => {
-    it('valid credentials sets session cookie and redirects to home', async () => {
-      const response = await fetch(`${BASE_URL}/login`, {
+test.describe('Auth API', () => {
+  test.describe('POST /login', () => {
+    test('valid credentials sets session cookie and redirects to home', async ({ server }) => {
+      const response = await fetch(`${server.url}/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ username: 'testuser', password: 'testpass123' }),
@@ -28,11 +24,11 @@ describe('Auth API', () => {
       expect(response.headers.get('set-cookie')).toMatch(/(?:^|;\s*)Path=\/(?:;|$)/);
       expect(response.headers.get('location')).toBe('/');
       const cookie = response.headers.get('set-cookie')!.split(';')[0];
-      await expectCatalog(await fetch(`${BASE_URL}/api/library`, { headers: { Cookie: cookie } }));
+      await expectCatalog(await fetch(`${server.url}/api/library`, { headers: { Cookie: cookie } }));
     });
 
-    it('returns a browser user to the protected path after login', async () => {
-      const protectedResponse = await fetch(`${BASE_URL}/library?sort=title`, {
+    test('returns a browser user to the protected path after login', async ({ server }) => {
+      const protectedResponse = await fetch(`${server.url}/library?sort=title`, {
         redirect: 'manual',
       });
       expect(protectedResponse.status).toBe(303);
@@ -40,7 +36,7 @@ describe('Auth API', () => {
       const returnCookie = protectedResponse.headers.get('set-cookie')?.split(';')[0];
       expect(returnCookie).toContain('mango-return-');
 
-      const loginResponse = await fetch(`${BASE_URL}/login`, {
+      const loginResponse = await fetch(`${server.url}/login`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -55,9 +51,9 @@ describe('Auth API', () => {
       const cookies = loginResponse.headers.getSetCookie();
       expect(cookies.find((cookie) => cookie.startsWith('mango-return-'))).toContain('Max-Age=0');
       const renewedCookie = cookies.find((cookie) => cookie.startsWith('mango-sessid-'))!.split(';')[0];
-      await expectCatalog(await fetch(`${BASE_URL}/api/library`, { headers: { Cookie: renewedCookie } }));
+      await expectCatalog(await fetch(`${server.url}/api/library`, { headers: { Cookie: renewedCookie } }));
 
-      const secondLoginResponse = await fetch(`${BASE_URL}/login`, {
+      const secondLoginResponse = await fetch(`${server.url}/login`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -70,12 +66,12 @@ describe('Auth API', () => {
     });
 
 
-    it('invalid and missing credentials redirect to login without a session', async () => {
+    test('invalid and missing credentials redirect to login without a session', async ({ server }) => {
       for (const body of [
         new URLSearchParams({ username: 'testuser', password: 'wrongpassword' }),
         new URLSearchParams({}),
       ]) {
-        const response = await fetch(`${BASE_URL}/login`, {
+        const response = await fetch(`${server.url}/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body,
@@ -89,9 +85,9 @@ describe('Auth API', () => {
     });
   });
 
-  describe('POST /api/login', () => {
-    it('returns Mango login JSON and a Mango-named session cookie', async () => {
-      const response = await fetch(`${BASE_URL}/api/login`, {
+  test.describe('POST /api/login', () => {
+    test('returns Mango login JSON and a Mango-named session cookie', async ({ server }) => {
+      const response = await fetch(`${server.url}/api/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: 'testuser', password: 'testpass123' }),
@@ -105,11 +101,11 @@ describe('Auth API', () => {
       });
       expect(response.headers.get('set-cookie')).toContain('mango-sessid-');
       const cookie = response.headers.get('set-cookie')!.split(';')[0];
-      await expectCatalog(await fetch(`${BASE_URL}/api/library`, { headers: { Cookie: cookie } }));
+      await expectCatalog(await fetch(`${server.url}/api/library`, { headers: { Cookie: cookie } }));
     });
 
-    it('renews a year-long session when an authenticated user reads the API', async () => {
-      const loginResponse = await fetch(`${BASE_URL}/api/login`, {
+    test('renews a year-long session when an authenticated user reads the API', async ({ server }) => {
+      const loginResponse = await fetch(`${server.url}/api/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: 'testuser', password: 'testpass123' }),
@@ -118,7 +114,7 @@ describe('Auth API', () => {
       const loginCookie = loginResponse.headers.get('set-cookie');
       const sessionCookie = loginCookie?.split(';')[0];
 
-      const readResponse = await fetch(`${BASE_URL}/api/library`, {
+      const readResponse = await fetch(`${server.url}/api/library`, {
         headers: { Cookie: sessionCookie ?? '' },
       });
       await expectCatalog(readResponse);
@@ -133,8 +129,8 @@ describe('Auth API', () => {
       }
     });
 
-    it('returns Mango login errors for invalid credentials', async () => {
-      const response = await fetch(`${BASE_URL}/api/login`, {
+    test('returns Mango login errors for invalid credentials', async ({ server }) => {
+      const response = await fetch(`${server.url}/api/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: 'testuser', password: 'wrongpassword' }),
@@ -148,8 +144,8 @@ describe('Auth API', () => {
       expect(response.headers.get('set-cookie')).toBeNull();
     });
 
-    it('accepts Bearer session IDs on protected API routes', async () => {
-      const loginResponse = await fetch(`${BASE_URL}/api/login`, {
+    test('accepts Bearer session IDs on protected API routes', async ({ server }) => {
+      const loginResponse = await fetch(`${server.url}/api/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: 'testuser', password: 'testpass123' }),
@@ -157,28 +153,28 @@ describe('Auth API', () => {
       expect(loginResponse.status).toBe(200);
       const { session_id: sessionId } = await loginResponse.json();
 
-      const response = await fetch(`${BASE_URL}/api/library`, {
+      const response = await fetch(`${server.url}/api/library`, {
         headers: { Authorization: `Bearer ${sessionId}` },
       });
 
       await expectCatalog(response);
     });
 
-    it('accepts Basic credentials on protected non-OPDS routes', async () => {
+    test('accepts Basic credentials on protected non-OPDS routes', async ({ server }) => {
       const credentials = Buffer.from('testuser:testpass123').toString('base64');
 
-      const response = await fetch(`${BASE_URL}/api/library`, {
+      const response = await fetch(`${server.url}/api/library`, {
         headers: { Authorization: `Basic ${credentials}` },
       });
 
       await expectCatalog(response);
       expect(response.headers.get('set-cookie')).toContain('mango-sessid-');
       const cookie = response.headers.get('set-cookie')!.split(';')[0];
-      await expectCatalog(await fetch(`${BASE_URL}/api/library`, { headers: { Cookie: cookie } }));
+      await expectCatalog(await fetch(`${server.url}/api/library`, { headers: { Cookie: cookie } }));
     });
 
-    it('gives a valid session priority over Basic credentials', async () => {
-      const loginResponse = await fetch(`${BASE_URL}/api/login`, {
+    test('gives a valid session priority over Basic credentials', async ({ server }) => {
+      const loginResponse = await fetch(`${server.url}/api/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: 'testuser', password: 'testpass123' }),
@@ -186,7 +182,7 @@ describe('Auth API', () => {
       const sessionCookie = loginResponse.headers.get('set-cookie')?.split(';')[0];
       const credentials = Buffer.from('testuser2:testpass123').toString('base64');
 
-      const response = await fetch(`${BASE_URL}/api/admin/users`, {
+      const response = await fetch(`${server.url}/api/admin/users`, {
         headers: {
           Cookie: sessionCookie ?? '',
           Authorization: `Basic ${credentials}`,
@@ -198,9 +194,9 @@ describe('Auth API', () => {
     });
   });
 
-  describe('GET /login', () => {
-    it('returns login page HTML', async () => {
-      const response = await fetch(`${BASE_URL}/login`);
+  test.describe('GET /login', () => {
+    test('returns login page HTML', async ({ server }) => {
+      const response = await fetch(`${server.url}/login`);
 
       expect(response.status).toBe(200);
       expect(response.headers.get('content-type')).toContain('text/html');
@@ -211,14 +207,18 @@ describe('Auth API', () => {
     });
   });
 
-  describe('GET /logout', () => {
-    it('clears session and redirects to login page', async () => {
-      await login();
-      const sessionCookie = getSessionCookie();
-      expect(sessionCookie).toBeTruthy();
+  test.describe('GET /logout', () => {
+    test('clears session and redirects to login page', async ({ server }) => {
+      const loggedIn = await fetch(`${server.url}/api/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(ADMIN),
+      });
+      const sessionCookie = loggedIn.headers.get('set-cookie')!.split(';')[0];
+      await expectCatalog(await fetch(`${server.url}/api/library`, { headers: { Cookie: sessionCookie } }));
 
-      const response = await fetch(`${BASE_URL}/logout`, {
-        headers: { Cookie: sessionCookie! },
+      const response = await fetch(`${server.url}/logout`, {
+        headers: { Cookie: sessionCookie },
         redirect: 'manual',
       });
 
@@ -226,15 +226,15 @@ describe('Auth API', () => {
       expect(response.headers.get('location')).toBe('/login');
 
       // Verify old session is actually invalidated
-      const verifyResponse = await fetch(`${BASE_URL}/api/library`, {
-        headers: { Cookie: sessionCookie! },
+      const verifyResponse = await fetch(`${server.url}/api/library`, {
+        headers: { Cookie: sessionCookie },
         redirect: 'manual',
       });
       expect(verifyResponse.status).toBe(401);
     });
 
-    it('redirects to login even without session', async () => {
-      const response = await fetch(`${BASE_URL}/logout`, {
+    test('redirects to login even without session', async ({ server }) => {
+      const response = await fetch(`${server.url}/logout`, {
         redirect: 'manual',
       });
 
@@ -243,9 +243,9 @@ describe('Auth API', () => {
     });
   });
 
-  describe('Protected routes', () => {
-    it('unauthenticated API requests return Mango 401 responses', async () => {
-      const response = await fetch(`${BASE_URL}/api/library`, {
+  test.describe('Protected routes', () => {
+    test('unauthenticated API requests return Mango 401 responses', async ({ server }) => {
+      const response = await fetch(`${server.url}/api/library`, {
         redirect: 'manual',
       });
 
@@ -254,8 +254,8 @@ describe('Auth API', () => {
     });
 
 
-    it('unauthenticated request to home page redirects to login', async () => {
-      const response = await fetch(`${BASE_URL}/`, {
+    test('unauthenticated request to home page redirects to login', async ({ server }) => {
+      const response = await fetch(`${server.url}/`, {
         redirect: 'manual',
       });
 
@@ -263,75 +263,64 @@ describe('Auth API', () => {
       expect(response.headers.get('location')).toBe('/login');
     });
 
-    it('authenticated request to home page succeeds', async () => {
-      await login();
-      const response = await api.get('/');
+    test('authenticated request to home page succeeds', async ({ admin }) => {
+      const response = await admin.get('/');
 
-      expect(response.status).toBe(200);
-      expect(response.headers.get('content-type')).toContain('text/html');
+      expect(response.status()).toBe(200);
+      expect(response.headers()['content-type']).toContain('text/html');
     });
   });
 
-  describe('Browser error pages', () => {
-    it('renders Mango-style HTML for a missing browser title', async () => {
-      await login();
-      const response = await fetch(`${BASE_URL}/book/nonexistent-id`, {
-        headers: { Cookie: getSessionCookie() ?? '' },
-      });
+  test.describe('Browser error pages', () => {
+    test('renders Mango-style HTML for a missing browser title', async ({ admin }) => {
+      const response = await admin.get('/book/nonexistent-id');
 
-      expect(response.status).toBe(404);
-      expect(response.headers.get('content-type')).toContain('text/html');
+      expect(response.status()).toBe(404);
+      expect(response.headers()['content-type']).toContain('text/html');
     });
-    it('escapes error details before rendering them as HTML', async () => {
-      await login();
+    test('escapes error details before rendering them as HTML', async ({ admin }) => {
       const payload = '<script>alert(1)</script>';
-      const response = await fetch(`${BASE_URL}/book/${encodeURIComponent(payload)}`, {
-        headers: { Cookie: getSessionCookie() ?? '' },
-      });
+      const response = await admin.get(`/book/${encodeURIComponent(payload)}`);
       const html = await response.text();
 
-      expect(response.status).toBe(404);
+      expect(response.status()).toBe(404);
       expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
       expect(html).not.toContain(payload);
     });
 
   });
 
-  describe('Admin routes', () => {
-    it('non-admin user gets 403 on /admin', async () => {
-      await login('testuser2', 'testpass123'); // non-admin user
-      const response = await api.get('/admin');
+  test.describe('Admin routes', () => {
+    test('non-admin user gets 403 on /admin', async ({ reader }) => {
+      const response = await reader.get('/admin');
 
-      expect(response.status).toBe(403);
-      expect(response.headers.get('content-type')).toContain('text/html');
+      expect(response.status()).toBe(403);
+      expect(response.headers()['content-type']).toContain('text/html');
     });
 
-    it('admin user accesses /admin successfully', async () => {
-      await login(); // testuser is admin
-      const response = await api.get('/admin');
+    test('admin user accesses /admin successfully', async ({ admin }) => {
+      const response = await admin.get('/admin');
 
-      expect(response.status).toBe(200);
+      expect(response.status()).toBe(200);
     });
 
-    it('non-admin user gets 403 on /api/admin/users', async () => {
-      await login('testuser2', 'testpass123');
-      const response = await api.get('/api/admin/users');
+    test('non-admin user gets 403 on /api/admin/users', async ({ reader }) => {
+      const response = await reader.get('/api/admin/users');
 
-      expect(response.status).toBe(403);
+      expect(response.status()).toBe(403);
     });
 
-    it('admin user can access /api/admin/users', async () => {
-      await login();
-      const response = await api.get('/api/admin/users');
+    test('admin user can access /api/admin/users', async ({ admin }) => {
+      const response = await admin.get('/api/admin/users');
 
-      expect(response.status).toBe(200);
+      expect(response.status()).toBe(200);
       expect(await response.json()).toContainEqual({ username: 'testuser', is_admin: true });
     });
   });
 
-  describe('OPDS authentication (Basic Auth)', () => {
-    it('unauthenticated request to /opds returns 401 with WWW-Authenticate', async () => {
-      const response = await fetch(`${BASE_URL}/opds`, {
+  test.describe('OPDS authentication (Basic Auth)', () => {
+    test('unauthenticated request to /opds returns 401 with WWW-Authenticate', async ({ server }) => {
+      const response = await fetch(`${server.url}/opds`, {
         redirect: 'manual',
       });
 
@@ -339,10 +328,10 @@ describe('Auth API', () => {
       expect(response.headers.get('www-authenticate')).toContain('Basic');
     });
 
-    it('valid basic auth credentials allows OPDS access', async () => {
+    test('valid basic auth credentials allows OPDS access', async ({ server }) => {
       const credentials = Buffer.from('testuser:testpass123').toString('base64');
 
-      const response = await fetch(`${BASE_URL}/opds`, {
+      const response = await fetch(`${server.url}/opds`, {
         headers: { 'Authorization': `Basic ${credentials}` },
       });
 
@@ -350,10 +339,10 @@ describe('Auth API', () => {
       expect(response.headers.get('content-type')).toMatch(/application\/(atom\+)?xml/);
     });
 
-    it('invalid basic auth credentials returns 401', async () => {
+    test('invalid basic auth credentials returns 401', async ({ server }) => {
       const credentials = Buffer.from('testuser:wrongpassword').toString('base64');
 
-      const response = await fetch(`${BASE_URL}/opds`, {
+      const response = await fetch(`${server.url}/opds`, {
         headers: { 'Authorization': `Basic ${credentials}` },
         redirect: 'manual',
       });
@@ -362,20 +351,10 @@ describe('Auth API', () => {
     });
   });
 
-  describe('Session persistence', () => {
-    it('session cookie persists across requests', async () => {
-      await login();
-
-      const response1 = await api.get('/api/library');
-      const response2 = await api.get('/');
-
-      await expectCatalog(response1);
-      expect(response2.status).toBe(200);
-    });
-
-    it('invalid session cookie is rejected', async () => {
-      const response = await fetch(`${BASE_URL}/api/library`, {
-        headers: { Cookie: `mango-sessid-${new URL(BASE_URL).port}=invalid_session_token` },
+  test.describe('Session persistence', () => {
+    test('invalid session cookie is rejected', async ({ server }) => {
+      const response = await fetch(`${server.url}/api/library`, {
+        headers: { Cookie: `mango-sessid-${new URL(server.url).port}=invalid_session_token` },
         redirect: 'manual',
       });
 
@@ -383,15 +362,17 @@ describe('Auth API', () => {
     });
   });
 
-  it.each([
+  for (const [path, type] of [
     ['/robots.txt', 'text/plain'],
     ['/favicon.ico', 'image/x-icon'],
     ['/manifest.json', 'application/json'],
-  ])('serves %s without login', async (path, type) => {
-    const response = await fetch(`${BASE_URL}${path}`, { redirect: 'manual' });
-    expect(response.status).toBe(200);
-    expect(response.headers.get('content-type')).toContain(type);
-    const original = await fetch(`${BASE_URL}/static${path}`);
-    expect(await response.arrayBuffer()).toEqual(await original.arrayBuffer());
-  });
+  ]) {
+    test(`serves ${path} without login`, async ({ server }) => {
+      const response = await fetch(`${server.url}${path}`, { redirect: 'manual' });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toContain(type);
+      const original = await fetch(`${server.url}/static${path}`);
+      expect(await response.arrayBuffer()).toEqual(await original.arrayBuffer());
+    });
+  }
 });

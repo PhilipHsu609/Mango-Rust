@@ -61,6 +61,8 @@
 		// The entry is finished once its last page shows, also as the second of two.
 		const page = spreadOf(current)[1] === total ? total : current;
 		if (finishedBefore || page === savedPage) return;
+		// Flipping back a little from the end does not reopen the entry.
+		if (savedPage === total && total - page < 5) return;
 		if (!exact && !longPages && page !== 1 && page !== total && Math.abs(page - savedPage) < 5) return;
 		const previous = savedPage;
 		savedPage = page;
@@ -242,7 +244,12 @@
 			image.alt = `Page ${index + 1}`;
 			image.width = width || 1000;
 			image.height = height || 1000;
-			image.className = width && width < 50 ? 'spine' : '';
+			image.style.setProperty('--ratio', image.height / image.width);
+			if (width && width < 50) {
+				image.className = 'spine';
+				image.style.width = `${width}px`;
+				image.style.height = `${height}px`;
+			}
 			pages.append(image);
 		});
 		first.removeAttribute('id');
@@ -250,7 +257,7 @@
 	};
 
 	const goTo = number => {
-		setCurrent(number);
+		setCurrent(spreadOf(number)[0]);
 		if (prefs.mode === 'paged') {
 			showSingle();
 		} else {
