@@ -10,7 +10,7 @@
     // Always dark, in the chosen colors.
     document.documentElement.dataset.theme = `${localStorage.getItem('palette') ?? 'catppuccin'}-dark`;
   </script>
-  <link rel="stylesheet" href="{{ crate::base_url() }}static/dist/css/app.css?v=4">
+  <link rel="stylesheet" href="{{ crate::base_url() }}static/dist/css/app.css?v=5">
   <link rel="icon" href="{{ crate::base_url() }}static/favicon.ico">
   <link rel="apple-touch-icon" href="{{ crate::base_url() }}static/img/icons/apple-touch-icon.png">
   <link rel="manifest" href="{{ crate::base_url() }}static/manifest.json">
@@ -113,6 +113,14 @@
               <option value="real">Real size</option>
             </select>
           </label>
+          <label class="flex items-center justify-between gap-4 py-3">
+            <span>Double pages<span class="block text-sm text-dim">When the window is wider than tall</span></span>
+            <input id="double-pages" type="checkbox" class="toggle toggle-primary">
+          </label>
+          <label class="flex items-center justify-between gap-4 py-3">
+            <span>First page alone<span class="block text-sm text-dim">Switch this if pages are paired wrongly</span></span>
+            <input id="cover-alone" type="checkbox" class="toggle toggle-primary">
+          </label>
           <label class="flex items-center justify-between py-3">Right to left<input id="right-to-left" type="checkbox" class="toggle toggle-primary"></label>
           <label class="flex items-center justify-between py-3">Page turn animation<input id="animate" type="checkbox" class="toggle toggle-primary"></label>
         </div>
@@ -141,7 +149,7 @@
   </dialog>
 
   <script src="{{ crate::base_url() }}static/js/sheet.js?v=3"></script>
-  <script src="{{ crate::base_url() }}static/js/reader.js?v=5"></script>
+  <script src="{{ crate::base_url() }}static/js/reader.js?v=6"></script>
 </body>
 
 </html>
