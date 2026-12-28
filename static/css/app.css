@@ -280,7 +280,10 @@ dialog::backdrop {
     gap: 1.25rem 1rem;
   }
 }
+/* Positioned, so its hidden text for screen readers scrolls with the card. Otherwise
+   that text widens the whole page when the card is far down a sideways row. */
 .card-item {
+  position: relative;
   min-width: 0;
 }
 .card-name {
