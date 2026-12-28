@@ -503,6 +503,18 @@ dialog::backdrop {
 #single[data-fit="real"] img {
   max-width: none;
 }
+/* Two pages side by side meet in the middle */
+#single:not([data-fit="real"]) img:not(:only-child) {
+  width: 50%;
+}
+#single img:first-child:not(:last-child) {
+  margin-right: 0;
+  object-position: right;
+}
+#single img:last-child:not(:first-child) {
+  margin-left: 0;
+  object-position: left;
+}
 @media (prefers-reduced-motion: no-preference) {
   #single img.from-right {
     animation: flip-right 0.2s ease-out;

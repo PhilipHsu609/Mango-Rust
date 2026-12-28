@@ -19,12 +19,33 @@
 		gap: Number(stored('margin', 5)),
 		preload: Number(stored('preloadLookahead', 5)),
 		animate: stored('enableFlipAnimation', 'true') === 'true',
+		double: stored('doublePages', 'false') === 'true',
+		coverAlone: stored('coverAlone', 'true') === 'true',
 		rightToLeft: stored('enableRightToLeft', 'false') === 'true',
 	};
 
 	let current = Number(root.dataset.page);
 	let longPages = false;
 	let ready = false;
+	let sizes = []; // of all pages, in order
+
+	// ---------- double pages ----------
+
+	// Two pages side by side need a window that is wider than tall.
+	const landscape = matchMedia('(orientation: landscape)');
+	const doubled = () => prefs.mode === 'paged' && prefs.double && landscape.matches;
+	const isWide = number => sizes[number - 1].width > sizes[number - 1].height;
+	/** The first and last page of what is shown together with this page. */
+	const spreadOf = number => {
+		if (!ready || !doubled()) return [number, number];
+		for (let first = 1; ;) {
+			// A wide page is a scan of two pages already, so it stands alone.
+			const alone = first === total || (first === 1 && prefs.coverAlone) || isWide(first) || isWide(first + 1);
+			const last = alone ? first : first + 1;
+			if (number <= last) return [first, last];
+			first = last + 1;
+		}
+	};
 
 	// ---------- progress ----------
 
@@ -37,11 +58,13 @@
 	 * Rereading a finished entry never saves, so it stays finished.
 	 */
 	const save = exact => {
-		if (finishedBefore || current === savedPage) return;
-		if (!exact && !longPages && current !== 1 && current !== total && Math.abs(current - savedPage) < 5) return;
+		// The entry is finished once its last page shows, also as the second of two.
+		const page = spreadOf(current)[1] === total ? total : current;
+		if (finishedBefore || page === savedPage) return;
+		if (!exact && !longPages && page !== 1 && page !== total && Math.abs(page - savedPage) < 5) return;
 		const previous = savedPage;
-		savedPage = current;
-		saving = fetch(`${base}api/progress/${tid}/${current}?eid=${encodeURIComponent(eid)}`, { method: 'PUT', keepalive: true })
+		savedPage = page;
+		saving = fetch(`${base}api/progress/${tid}/${page}?eid=${encodeURIComponent(eid)}`, { method: 'PUT', keepalive: true })
 			.then(response => response.json())
 			.then(data => {
 				if (!data.success) throw new Error(data.error);
@@ -54,11 +77,15 @@
 			});
 	};
 
-	let settling;
-	const pageChanged = () => {
-		$('page-number').textContent = `${current} / ${total}`;
+	const showPosition = () => {
+		const [first, last] = spreadOf(current);
+		$('page-number').textContent = `${first === last ? first : `${first}–${last}`} / ${total}`;
 		$('seek').value = current;
 		markStrip();
+	};
+	let settling;
+	const pageChanged = () => {
+		showPosition();
 		// Wait for scrolling to pause: browsers limit how often the URL may change.
 		clearTimeout(settling);
 		settling = setTimeout(() => {
@@ -144,9 +171,10 @@
 	};
 	const markStrip = () => {
 		if (controls.hidden || !strip.childElementCount) return;
-		strip.querySelector('[aria-current]')?.removeAttribute('aria-current');
+		strip.querySelectorAll('[aria-current]').forEach(button => button.removeAttribute('aria-current'));
+		const [first, last] = spreadOf(current);
+		for (let number = first; number <= last; number++) strip.children[number - 1].setAttribute('aria-current', 'page');
 		const button = strip.children[current - 1];
-		button.setAttribute('aria-current', 'page');
 		strip.scrollLeft = button.offsetLeft - (strip.clientWidth - button.offsetWidth) / 2;
 	};
 
@@ -205,11 +233,11 @@
 	pages.addEventListener('load', pageLoaded, true);
 	pages.addEventListener('error', pageLoaded, true);
 
-	const buildPages = dimensions => {
+	const buildPages = () => {
 		// The first page may still be loading. Moving its image keeps that going.
 		const first = $('first-page');
 		const opened = current;
-		dimensions.forEach(({ width, height }, index) => {
+		sizes.forEach(({ width, height }, index) => {
 			const image = index + 1 === opened ? first : document.createElement('img');
 			image.alt = `Page ${index + 1}`;
 			image.width = width || 1000;
@@ -233,9 +261,9 @@
 
 	const preloaded = new Set();
 	/** Load the next pages one after another, until another page is shown. */
-	const preload = async shown => {
-		const last = Math.min(current + prefs.preload, total);
-		for (let number = current + 1; number <= last && shown.isConnected; number++) {
+	const preload = async (after, shown) => {
+		const last = Math.min(after + prefs.preload, total);
+		for (let number = after + 1; number <= last && shown.isConnected; number++) {
 			if (preloaded.has(number)) continue;
 			preloaded.add(number);
 			await new Promise(resolve => {
@@ -246,23 +274,36 @@
 		}
 	};
 	const showSingle = direction => {
-		const image = document.createElement('img');
-		image.alt = `Page ${current}`;
-		image.addEventListener('load', () => preload(image));
-		image.src = pageUrl(current);
-		if (direction && prefs.animate) image.className = direction > 0 ? 'from-right' : 'from-left';
-		single.replaceChildren(image);
-		scrollTo(0, 0);
+		const [first, last] = spreadOf(current);
+		const images = [];
+		for (let number = first; number <= last; number++) {
+			const image = document.createElement('img');
+			image.alt = `Page ${number}`;
+			const { width, height } = sizes[number - 1];
+			if (width && height) Object.assign(image, { width, height });
+			if (direction && prefs.animate) image.className = direction > 0 ? 'from-right' : 'from-left';
+			images.push(image);
+		}
+		const settled = images.map(image => new Promise(resolve => {
+			image.onload = image.onerror = resolve;
+		}));
+		images.forEach((image, index) => { image.src = pageUrl(first + index); });
+		Promise.all(settled).then(() => preload(last, images[0]));
+		const mirrored = images.length > 1 && prefs.rightToLeft;
+		single.replaceChildren(...(mirrored ? images.reverse() : images));
+		// Pages in their real size can be wider than the window: start at the first one.
+		scrollTo(mirrored ? root.scrollWidth : 0, 0);
 	};
 	/** `side` is 1 for the right of the screen and -1 for the left. */
 	const flip = side => {
-		const next = current + (prefs.rightToLeft ? -side : side);
+		const [first, last] = spreadOf(current);
+		const next = side === (prefs.rightToLeft ? -1 : 1) ? last + 1 : first - 1;
 		if (next < 1) return;
 		if (next > total) {
 			openSheet($('end-sheet'));
 			return;
 		}
-		setCurrent(next);
+		setCurrent(spreadOf(next)[0]);
 		showSingle(side);
 	};
 
@@ -278,6 +319,7 @@
 			button.classList.toggle('btn-primary', active);
 			button.setAttribute('aria-pressed', active);
 		});
+		$('cover-alone').closest('label').hidden = !prefs.double;
 		single.dataset.fit = prefs.fit;
 		root.style.setProperty('--page-gap', `${prefs.gap}px`);
 		if (paged) {
@@ -288,7 +330,11 @@
 			shownAt = scrollY;
 			loadPages();
 		}
+		showPosition();
 	};
+	landscape.addEventListener('change', () => {
+		if (ready && prefs.mode === 'paged' && prefs.double) applyMode();
+	});
 
 	/** The current page is the last one whose top is in the upper third of the screen. */
 	const trackScroll = () => {
@@ -367,6 +413,8 @@
 	setting('gap', 'gap', 'margin', input => Number(input.value));
 	setting('fit', 'fit', 'fitType', input => input.value);
 	setting('preload', 'preload', 'preloadLookahead', input => Number(input.value));
+	setting('double-pages', 'double', 'doublePages', input => input.checked);
+	setting('cover-alone', 'coverAlone', 'coverAlone', input => input.checked);
 	setting('animate', 'animate', 'enableFlipAnimation', input => input.checked);
 	setting('right-to-left', 'rightToLeft', 'enableRightToLeft', input => input.checked);
 	showValues();
@@ -389,9 +437,9 @@
 			const response = await fetch(`${base}api/dimensions/${tid}/${eid}`);
 			const data = await response.json();
 			if (!data.success) throw new Error(data.error);
-			const { dimensions } = data;
-			longPages = dimensions.reduce((sum, { width, height }) => sum + height / width, 0) / dimensions.length > 2;
-			buildPages(dimensions);
+			sizes = data.dimensions;
+			longPages = sizes.reduce((sum, { width, height }) => sum + height / width, 0) / sizes.length > 2;
+			buildPages();
 		} catch (error) {
 			console.error('Failed to get the page dimensions', error);
 			$('load-error').hidden = false;
