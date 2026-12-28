@@ -67,12 +67,16 @@ pub async fn get_page(
     };
 
     let image_data = match media::get_page(entry, page_idx).await {
-        Ok(image_data) if query.preview.is_some() => match media::shrink(image_data).await {
-            Ok(preview) => preview,
-            Err(error) => {
-                return Ok((StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response())
+        Ok(image_data) if query.preview.is_some() => {
+            match media::shrink(image_data, media::PREVIEW_WIDTH).await {
+                Ok(preview) => preview,
+                Err(error) => {
+                    return Ok(
+                        (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+                    )
+                }
             }
-        },
+        }
         Ok(image_data) => image_data,
         Err(error) => {
             return Ok((StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response())
@@ -117,7 +121,7 @@ pub async fn get_cover(
     let thumbnail = match media::get_thumbnail(&entry_id, db).await {
         Ok(Some(image)) => Some(image),
         Ok(None) => match media::generate_thumbnail(entry, db).await {
-            Ok(Some((data, mime, _))) => Some((data, mime)),
+            Ok(Some((data, mime, _))) => Some((data, mime, false)),
             Ok(None) => None,
             Err(error) => {
                 tracing::warn!("Thumbnail generation failed for {}: {}", entry_id, error);
@@ -129,7 +133,7 @@ pub async fn get_cover(
             None
         }
     };
-    let (data, mime) = match thumbnail {
+    let (data, mime, small) = match thumbnail {
         Some(image) => image,
         None => {
             let data = match media::get_page(entry, 0).await {
@@ -141,14 +145,19 @@ pub async fn get_cover(
                 }
             };
             let mime = guess_mime_type(&data).to_string();
-            (data, mime)
+            (data, mime, false)
         }
     };
     let previous_etag = headers
         .get(header::IF_NONE_MATCH)
         .and_then(|value| value.to_str().ok());
-    // A stored thumbnail never changes, and a new entry gets a new ID.
-    let cache_control = "private, max-age=2592000";
+    // A stored thumbnail never changes, and a new entry gets a new ID. Only small
+    // ones are replaced, so the browser asks each time whether that has happened.
+    let cache_control = if small {
+        "private, no-cache"
+    } else {
+        "private, max-age=2592000"
+    };
     Ok(image_response(data, &mime, previous_etag, cache_control).into_response())
 }
 

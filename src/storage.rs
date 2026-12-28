@@ -716,11 +716,13 @@ impl Storage {
             .collect())
     }
 
-    /// IDs of the entries that have a thumbnail
+    /// IDs of the entries that have a thumbnail of the full size
     pub async fn thumbnail_ids(&self) -> Result<std::collections::HashSet<String>> {
-        let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM thumbnails")
-            .fetch_all(&self.pool)
-            .await?;
+        let ids: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM thumbnails WHERE id NOT IN (SELECT id FROM small_covers)",
+        )
+        .fetch_all(&self.pool)
+        .await?;
         Ok(ids.into_iter().collect())
     }
 }

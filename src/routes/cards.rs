@@ -47,8 +47,7 @@ impl EntryCard {
             cover_url: if entry.err_msg.is_some() {
                 url(NO_COVER)
             } else {
-                url(&set(&info.entry_cover_url)
-                    .unwrap_or_else(|| format!("/api/cover/{}/{}", title.id, entry.id)))
+                url(&set(&info.entry_cover_url).unwrap_or_else(|| stored_cover(title, entry)))
             },
             error: entry.err_msg.clone(),
         }
@@ -137,6 +136,11 @@ pub fn title_name(title: &Title, info: &TitleInfo) -> String {
     }
 }
 
+/// Browsers keep covers for a month. The version makes them load the larger ones.
+fn stored_cover(title: &Title, entry: &Entry) -> String {
+    format!("/api/cover/{}/{}?v=2", title.id, entry.id)
+}
+
 pub fn title_cover(title: &Title, info: &TitleInfo) -> String {
     if !info.cover_url.is_empty() {
         return url(&info.cover_url);
@@ -146,7 +150,7 @@ pub fn title_cover(title: &Title, info: &TitleInfo) -> String {
     };
     match info.entry_cover_url.get(&entry.title) {
         Some(cover) if !cover.is_empty() => url(cover),
-        _ => url(&format!("/api/cover/{}/{}", title.id, entry.id)),
+        _ => url(&stored_cover(title, entry)),
     }
 }
 

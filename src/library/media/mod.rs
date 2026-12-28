@@ -4,7 +4,7 @@ mod thumbnail;
 
 pub(super) use archive::image_list;
 pub use prepare::{prepare_progress, spawn_periodic_preparation, start_preparation};
-pub use thumbnail::{generate_thumbnail, get_thumbnail, shrink};
+pub use thumbnail::{generate_thumbnail, get_thumbnail, shrink, PREVIEW_WIDTH};
 
 use std::path::Path;
 
