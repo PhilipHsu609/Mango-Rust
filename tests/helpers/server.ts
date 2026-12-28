@@ -1,78 +1,94 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { REGULAR_USER, TEST_USER } from './test-users';
 
-const execute = promisify(execFile);
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const BINARY = path.join(ROOT, 'target/debug/mango-rust');
 
+export const ADMIN = { username: 'testuser', password: 'testpass123' };
+export const READER = { username: 'testuser2', password: 'testpass123' };
+
 export async function runCli(...args: string[]): Promise<string> {
-  const { stdout } = await execute(BINARY, args, { cwd: ROOT, timeout: 15000 });
+  const { stdout } = await promisify(execFile)(BINARY, args, { cwd: ROOT, timeout: 15000 });
   return stdout;
 }
 
-export interface TestServer {
-  url: string;
-  configPath: string;
-  close(): Promise<void>;
-}
-
-interface ServerOptions {
-  libraryPath?: string;
+export interface ServerOptions {
+  /** Fills the library folder, which is empty otherwise. */
+  library?: (directory: string) => Promise<void>;
   settings?: Record<string, string | number | boolean>;
   configArgs?: (configPath: string) => string[];
   env?: NodeJS.ProcessEnv;
 }
 
-async function availablePort(): Promise<number> {
-  const socket = createServer();
-  const ready = Promise.withResolvers<void>();
-  socket.once('error', ready.reject);
-  socket.listen(0, '127.0.0.1', ready.resolve);
-  await ready.promise;
-  const address = socket.address();
-  if (!address || typeof address === 'string') throw new Error('Missing test listener address');
-  const closed = Promise.withResolvers<void>();
-  socket.close(error => error ? closed.reject(error) : closed.resolve());
-  await closed.promise;
-  return address.port;
+export interface TestServer {
+  url: string;
+  configPath: string;
+  libraryPath: string;
+  /** Stop the process and start it again with the same data. */
+  restart(): Promise<void>;
+  close(): Promise<void>;
 }
 
-/** Each handle owns its process, configuration, database, and temporary paths. */
+// Workers start in ranges of their own. These lie below the ports the system hands
+// out to outgoing connections, which could take one before the server does.
+let nextPort = 20000 + 100 * Number(process.env.TEST_PARALLEL_INDEX ?? 0);
+async function availablePort(): Promise<number> {
+  while (true) {
+    const port = nextPort++;
+    const listener = createServer().listen(port, '127.0.0.1');
+    const free = await Promise.race([once(listener, 'listening').then(() => true), once(listener, 'error').then(() => false)])
+      .catch(() => false);
+    if (!free) continue;
+    listener.close();
+    await once(listener, 'close');
+    return port;
+  }
+}
+
+async function launch(args: string[], env: NodeJS.ProcessEnv, address: string): Promise<ChildProcess> {
+  const child = spawn(BINARY, args, { cwd: ROOT, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let output = '';
+  const capture = (chunk: Buffer) => { output = (output + chunk.toString()).slice(-16000); };
+  child.stdout.on('data', capture);
+  child.stderr.on('data', capture);
+  // Its own output proves that this process has the port and has read the library.
+  const ready = [`Server listening on ${address}`, 'Background library scan completed'];
+  const deadline = Date.now() + 15000;
+  while (!ready.every(line => output.includes(line))) {
+    if (child.exitCode !== null || child.signalCode !== null) throw new Error(`The test server stopped during startup\n${output}`);
+    if (Date.now() > deadline) {
+      child.kill('SIGKILL');
+      throw new Error(`The test server did not become ready\n${output}`);
+    }
+    await delay(20);
+  }
+  return child;
+}
+
+async function stop(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const force = setTimeout(() => child.kill('SIGKILL'), 5000);
+  child.kill('SIGTERM');
+  await once(child, 'exit');
+  clearTimeout(force);
+}
+
+/** Start a server with its own configuration, database, library and users. */
 export async function startServer(options: ServerOptions = {}): Promise<TestServer> {
   const directory = await mkdtemp(path.join(tmpdir(), 'mango-test-server-'));
-  let process: ChildProcess | undefined;
-  let exited: Promise<void> | undefined;
-  let closing: Promise<void> | undefined;
-  const close = (): Promise<void> => closing ??= (async () => {
-    try {
-      if (process?.pid && process.exitCode === null && process.signalCode === null) {
-        const force = setTimeout(() => process?.kill('SIGKILL'), 5000);
-        try {
-          process.kill('SIGTERM');
-          await exited;
-        } finally {
-          clearTimeout(force);
-        }
-      } else {
-        await exited;
-      }
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
-  })();
-
   try {
+    const libraryPath = path.join(directory, 'library');
+    await mkdir(libraryPath);
+    await options.library?.(libraryPath);
+
     const port = await availablePort();
-    const url = `http://127.0.0.1:${port}`;
-    const libraryPath = options.libraryPath ?? path.join(directory, 'library');
-    if (!options.libraryPath) await mkdir(libraryPath);
     const configPath = path.join(directory, 'config.yml');
     const settings = {
       host: '127.0.0.1',
@@ -88,47 +104,28 @@ export async function startServer(options: ServerOptions = {}): Promise<TestServ
       ...options.settings,
       log_level: 'info',
     };
-    await writeFile(configPath, Object.entries(settings)
-      .map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join('\n') + '\n');
-    for (const [credentials, admin] of [[TEST_USER, true], [REGULAR_USER, false]] as const) {
-      await runCli('--config', configPath, 'admin', 'user', 'add',
-        '--username', credentials.username, '--password', credentials.password,
-        ...(admin ? ['--admin'] : []));
+    await writeFile(configPath, Object.entries(settings).map(([key, value]) => `${key}: ${JSON.stringify(value)}\n`).join(''));
+    for (const [{ username, password }, role] of [[ADMIN, ['--admin']], [READER, []]] as const) {
+      await runCli('--config', configPath, 'admin', 'user', 'add', '--username', username, '--password', password, ...role);
     }
 
-    process = spawn(BINARY, options.configArgs?.(configPath) ?? ['--config', configPath], {
-      cwd: ROOT,
-      env: { ...globalThis.process.env, ...options.env },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    let output = '';
-    let failure: Error | undefined;
-    const stopped = Promise.withResolvers<void>();
-    exited = stopped.promise;
-    process.once('close', stopped.resolve);
-    process.once('error', error => { failure = error; });
-    const capture = (chunk: Buffer) => { output = (output + chunk.toString()).slice(-16000); };
-    process.stdout?.on('data', capture);
-    process.stderr?.on('data', capture);
-    const deadline = Date.now() + 10000;
-    while (Date.now() < deadline) {
-      if (failure || process.exitCode !== null || process.signalCode !== null) {
-        throw new Error(`Test server exited during startup: ${failure?.message ?? process.exitCode}\n${output}`);
-      }
-      // Require our child's successful bind, not a response from an unrelated app.
-      if (output.includes(`Server listening on 127.0.0.1:${port}`)) {
-        try {
-          const response = await fetch(`${url}/login`, { signal: AbortSignal.timeout(500), redirect: 'manual' });
-          if (response.status === 200) return { url, configPath, close };
-        } catch {
-          // The listener can bind before its first request is accepted.
-        }
-      }
-      await delay(50);
-    }
-    throw new Error(`Test server did not become ready at ${url}\n${output}`);
+    const start = () => launch(options.configArgs?.(configPath) ?? ['--config', configPath], options.env ?? {}, `127.0.0.1:${port}`);
+    let child = await start();
+    return {
+      url: `http://127.0.0.1:${port}`,
+      configPath,
+      libraryPath,
+      async restart() {
+        await stop(child);
+        child = await start();
+      },
+      async close() {
+        await stop(child);
+        await rm(directory, { recursive: true, force: true });
+      },
+    };
   } catch (error) {
-    await close();
+    await rm(directory, { recursive: true, force: true });
     throw error;
   }
 }

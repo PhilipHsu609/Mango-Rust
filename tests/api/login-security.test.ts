@@ -1,11 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { startServer, type TestServer } from '../helpers/server';
-import { REGULAR_USER, TEST_USER } from '../helpers/test-users';
+import { expect, test } from '../fixtures';
+import { ADMIN, READER, type TestServer } from '../helpers/server';
 
-describe('Login security', () => {
+// Passwords change and usernames get blocked here, so not on the shared server.
+test.use({ serverOptions: {} });
+
+test.describe('Login security', () => {
   let server: TestServer;
-  beforeAll(async () => { server = await startServer({}); });
-  afterAll(async () => { await server.close(); });
+  test.beforeAll(({ server: own }) => { server = own; });
 
   const request = (path: string, cookie = '', init: RequestInit = {}) =>
     fetch(`${server.url}${path}`, { redirect: 'manual', ...init, headers: { ...init.headers, Cookie: cookie } });
@@ -20,8 +21,8 @@ describe('Login security', () => {
   };
   const status = async (cookie: string) => (await request('/api/library', cookie)).status;
 
-  it('gives visitors without a login no session', async () => {
-    const name = (await session(TEST_USER.username, TEST_USER.password)).split('=')[0];
+  test('gives visitors without a login no session', async () => {
+    const name = (await session(ADMIN.username, ADMIN.password)).split('=')[0];
     for (const cookie of ['', `${name}=AAAAAAAAAAAAAAAAAAAAAA`]) {
       const response = await request('/library', cookie);
       expect(response.headers.get('location')).toBe('/login');
@@ -31,12 +32,12 @@ describe('Login security', () => {
     }
   });
 
-  it('returns only to pages of this site after login', async () => {
+  test('returns only to pages of this site after login', async () => {
     const start = await request('/tags/a%20b');
     const cookie = start.headers.get('set-cookie')!.split(';')[0];
     const name = cookie.split('=')[0];
     const target = async (value: string) => (await request('/login', value, {
-      method: 'POST', body: new URLSearchParams({ ...TEST_USER }),
+      method: 'POST', body: new URLSearchParams({ ...ADMIN }),
     })).headers.get('location');
     expect(await target(cookie)).toBe('/tags/a%20b');
     for (const evil of ['//example.org', '/%5Cexample.org', 'https://example.org', '%2F%2Fexample.org']) {
@@ -44,16 +45,16 @@ describe('Login security', () => {
     }
   });
 
-  it('starts every login with a new session ID', async () => {
-    const before = await session(REGULAR_USER.username, REGULAR_USER.password);
-    const after = await session(REGULAR_USER.username, REGULAR_USER.password, before);
+  test('starts every login with a new session ID', async () => {
+    const before = await session(READER.username, READER.password);
+    const after = await session(READER.username, READER.password, before);
     expect(after).not.toBe(before);
     expect(await status(before)).toBe(401);
     expect(await status(after)).toBe(200);
   });
 
-  it('ends other sessions on request and when the password changes', async () => {
-    const { username, password } = REGULAR_USER;
+  test('ends other sessions on request and when the password changes', async () => {
+    const { username, password } = READER;
     const mine = await session(username, password);
     const other = await session(username, password);
     expect((await request('/api/user/logout-other-devices', mine, { method: 'POST' })).status).toBe(200);
@@ -65,19 +66,19 @@ describe('Login security', () => {
     expect([await status(mine), await status(again)]).toEqual([200, 401]);
 
     // An admin sets a password: that user is logged out, the admin is not.
-    const admin = await session(TEST_USER.username, TEST_USER.password);
+    const admin = await session(ADMIN.username, ADMIN.password);
     const edit = (user: string, admin_: boolean, value: string) => request(`/admin/user/edit/${user}`, admin, {
       method: 'POST', body: new URLSearchParams({ username: user, password: value, ...(admin_ ? { admin: 'on' } : {}) }),
     });
     expect((await edit(username, false, password)).headers.get('location')).toBe('/admin/user');
     expect([await status(mine), await status(admin)]).toEqual([401, 200]);
-    const otherAdmin = await session(TEST_USER.username, TEST_USER.password);
-    await edit(TEST_USER.username, true, TEST_USER.password);
+    const otherAdmin = await session(ADMIN.username, ADMIN.password);
+    await edit(ADMIN.username, true, ADMIN.password);
     expect([await status(admin), await status(otherAdmin)]).toEqual([200, 401]);
   });
 
-  it('refuses changes sent by other sites, also with a valid login', async () => {
-    const admin = await session(TEST_USER.username, TEST_USER.password);
+  test('refuses changes sent by other sites, also with a valid login', async () => {
+    const admin = await session(ADMIN.username, ADMIN.password);
     const create = (username: string, headers: Record<string, string>) => request('/admin/user/edit', admin, {
       method: 'POST', body: new URLSearchParams({ username, password: 'some-password', admin: 'on' }), headers,
     });
@@ -97,26 +98,26 @@ describe('Login security', () => {
     expect(await users()).toContain('invited');
   });
 
-  it('lets clients on other sites use the API with their own session ID', async () => {
+  test('lets clients on other sites use the API with their own session ID', async () => {
     const Origin = 'https://reader.example';
-    const response = await request('/api/login', '', { ...json(TEST_USER), headers: { 'Content-Type': 'application/json', Origin } });
+    const response = await request('/api/login', '', { ...json(ADMIN), headers: { 'Content-Type': 'application/json', Origin } });
     expect(response.status).toBe(200);
     const { session_id } = await response.json();
     const headers = { Origin, Authorization: `Bearer ${session_id}` };
     expect((await request('/api/user/logout-other-devices', '', { method: 'POST', headers })).status).toBe(200);
   });
 
-  it('marks cookies as secure when the proxy was reached over HTTPS', async () => {
+  test('marks cookies as secure when the proxy was reached over HTTPS', async () => {
     for (const [protocol, secure] of [['https', true], ['http', false]] as const) {
-      const response = await request('/api/login', '', { ...json(TEST_USER), headers: { 'Content-Type': 'application/json', 'X-Forwarded-Proto': protocol } });
+      const response = await request('/api/login', '', { ...json(ADMIN), headers: { 'Content-Type': 'application/json', 'X-Forwarded-Proto': protocol } });
       expect(/; Secure(;|$)/.test(response.headers.get('set-cookie')!)).toBe(secure);
     }
   });
 
   // Last, because it leaves the usernames waiting.
-  it('makes a username wait after repeated wrong passwords, however they are sent', async () => {
-    for (const username of [TEST_USER.username, 'no-such-user']) {
-      const open = username === TEST_USER.username ? await session(username, TEST_USER.password) : '';
+  test('makes a username wait after repeated wrong passwords, however they are sent', async () => {
+    for (const username of [ADMIN.username, 'no-such-user']) {
+      const open = username === ADMIN.username ? await session(username, ADMIN.password) : '';
       const basic = { headers: { Authorization: `Basic ${Buffer.from(`${username}:wrong`).toString('base64')}` } };
       expect((await login(username, 'wrong')).status).toBe(403);
       expect((await login(username, 'wrong')).status).toBe(403);
@@ -126,13 +127,13 @@ describe('Login security', () => {
         expect(form.headers.get('location')).toBe('/login');
       }
 
-      expect((await login(username, TEST_USER.password)).status).toBe(429);
+      expect((await login(username, ADMIN.password)).status).toBe(429);
       expect((await request('/api/library', '', basic)).status).toBe(429);
-      const form = await request('/login', '', { method: 'POST', body: new URLSearchParams({ username, password: TEST_USER.password }) });
+      const form = await request('/login', '', { method: 'POST', body: new URLSearchParams({ username, password: ADMIN.password }) });
       expect(form.headers.get('location')).toMatch(/^\/login\?wait=\d+$/);
       if (open) expect(await status(open)).toBe(200);
     }
     // Others can still log in.
-    await session(REGULAR_USER.username, REGULAR_USER.password);
-  }, 30000);
+    await session(READER.username, READER.password);
+  });
 });

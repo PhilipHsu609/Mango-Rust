@@ -478,14 +478,19 @@ dialog::backdrop {
   display: flex;
   flex-direction: column;
   gap: var(--page-gap);
+  container-type: inline-size;
 }
 #pages img {
   width: 100%;
   height: auto;
   background: var(--color-base-200);
 }
+/* Safari ignores the size of an image that has nothing to load yet: without this
+   the pages below move up, and jumping to a page ends up at another one. */
+#pages img:not([src]) {
+  height: calc(100cqw * var(--ratio));
+}
 #pages img.spine {
-  width: auto;
   margin-inline: auto;
 }
 #single {

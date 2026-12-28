@@ -1,22 +1,21 @@
 {
-  "name": "mango-rust-integration-tests",
+  "name": "mango-rust-tests",
   "version": "1.0.0",
-  "description": "Integration tests for Mango-Rust",
+  "description": "API and browser tests for Mango-Rust",
   "private": true,
   "type": "module",
   "scripts": {
     "build:server": "cargo build --manifest-path ../Cargo.toml --bin mango-rust",
-    "test": "npm run build:server && vitest run",
-    "test:watch": "npm run build:server && vitest",
+    "test": "npm run build:server && playwright test",
     "typecheck": "tsc --noEmit"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.2"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^22.9.0",
-    "typescript": "^5.6.3",
-    "vitest": "^5.1.2"
+    "typescript": "^5.6.3"
   },
   "license": "MIT"
 }
