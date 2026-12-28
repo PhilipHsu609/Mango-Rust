@@ -10,7 +10,7 @@
     // Always dark, in the chosen colors.
     document.documentElement.dataset.theme = `${localStorage.getItem('palette') ?? 'catppuccin'}-dark`;
   </script>
-  <link rel="stylesheet" href="{{ crate::base_url() }}static/dist/css/app.css?v=5">
+  <link rel="stylesheet" href="{{ crate::base_url() }}static/dist/css/app.css?v=6">
   <link rel="icon" href="{{ crate::base_url() }}static/favicon.ico">
   <link rel="apple-touch-icon" href="{{ crate::base_url() }}static/img/icons/apple-touch-icon.png">
   <link rel="manifest" href="{{ crate::base_url() }}static/manifest.json">
@@ -101,8 +101,8 @@
           <button type="button" data-mode="continuous" class="btn btn-lg join-item flex-1">Scroll</button>
           <button type="button" data-mode="paged" class="btn btn-lg join-item flex-1">Page by page</button>
         </div>
-        <label data-only="continuous" class="block py-3">
-          <span class="mb-2 flex justify-between"><span>Space between pages</span><span id="gap-value" class="text-dim"></span></span>
+        <label class="block py-3">
+          <span class="mb-2 flex justify-between"><span>Page spacing</span><span id="gap-value" class="text-dim"></span></span>
           <input id="gap" type="range" min="0" max="50" step="5" class="range range-primary range-sm w-full">
         </label>
         <div data-only="paged">
@@ -149,7 +149,7 @@
   </dialog>
 
   <script src="{{ crate::base_url() }}static/js/sheet.js?v=3"></script>
-  <script src="{{ crate::base_url() }}static/js/reader.js?v=6"></script>
+  <script src="{{ crate::base_url() }}static/js/reader.js?v=7"></script>
 </body>
 
 </html>

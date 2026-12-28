@@ -477,7 +477,7 @@ dialog::backdrop {
 #pages {
   display: flex;
   flex-direction: column;
-  gap: var(--page-gap, 5px);
+  gap: var(--page-gap);
 }
 #pages img {
   width: 100%;
@@ -488,24 +488,33 @@ dialog::backdrop {
   width: auto;
   margin-inline: auto;
 }
+#single {
+  gap: var(--page-gap);
+  padding: var(--page-gap);
+}
 #single img {
   margin: auto;
 }
 #single[data-fit="vert"] img {
   width: 100%;
-  height: 100dvh;
+  height: calc(100dvh - 2 * var(--page-gap));
   object-fit: contain;
 }
 #single[data-fit="horz"] img {
   width: 100%;
   height: auto;
 }
+/* Grows with pages wider than the window, so the padding stays around them */
+#single[data-fit="real"] {
+  width: max-content;
+  min-width: 100%;
+}
 #single[data-fit="real"] img {
   max-width: none;
 }
 /* Two pages side by side meet in the middle */
 #single:not([data-fit="real"]) img:not(:only-child) {
-  width: 50%;
+  width: calc(50% - var(--page-gap) / 2);
 }
 #single img:first-child:not(:last-child) {
   margin-right: 0;
