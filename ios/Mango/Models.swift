@@ -6,6 +6,9 @@ struct Library: Decodable, Sendable {
 
 struct Title: Decodable, Identifiable, Hashable, Sendable {
     let id: String
+    /// The name of the folder.
+    let title: String
+    let sortTitle: String
     let displayName: String
     let coverUrl: String
     let titles: [Title]
@@ -17,13 +20,21 @@ struct Title: Decodable, Identifiable, Hashable, Sendable {
     var onlyEntry: Entry? { titles.isEmpty && entries.count == 1 ? entries[0] : nil }
     /// This title and all titles inside it.
     var tree: [Title] { [self] + titles.flatMap(\.tree) }
-
-    static func == (left: Title, right: Title) -> Bool { left.id == right.id }
-    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+    /// "3 titles · 8 entries"
+    var summary: String {
+        [titles.isEmpty ? nil : counted(titles.count, "title", "titles"),
+         entries.isEmpty ? nil : counted(entries.count, "entry", "entries")]
+            .compactMap(\.self).joined(separator: " · ")
+    }
 }
 
-struct Entry: Decodable, Identifiable, Hashable, Sendable {
+func counted(_ number: Int, _ one: String, _ many: String) -> String { "\(number) \(number == 1 ? one : many)" }
+
+struct Entry: Codable, Identifiable, Hashable, Sendable {
     let id: String
+    /// The name of the file, without its extension.
+    let title: String
+    let sortTitle: String
     let titleId: String
     let titleTitle: String
     let displayName: String
@@ -35,11 +46,60 @@ struct Entry: Decodable, Identifiable, Hashable, Sendable {
     var name: EntryName { EntryName(displayName) }
 }
 
-struct ContinueReading: Decodable, Sendable {
-    let entries: [Entry]
+/// One card in "Recently added": an entry, or a title that got several.
+struct Recent: Decodable, Sendable {
+    struct Item: Decodable, Sendable { let id: String }
+    let item: Item
+    let count: Int
 }
 
-struct PageSize: Decodable, Sendable {
+struct SortOrder: Codable, Equatable, Sendable {
+    var method: String
+    var ascend: Bool
+}
+
+struct User: Decodable, Identifiable, Hashable, Sendable {
+    let username: String
+    let isAdmin: Bool
+    var id: String { username }
+}
+
+struct MissingItem: Decodable, Identifiable, Sendable {
+    let id: String
+    let path: String
+}
+
+struct DeletePreview: Decodable, Sendable {
+    let sizeBytes: UInt64
+    let sizeLabel: String
+    let mtimeNs: String
+    let removesTitle: Bool
+}
+
+struct StorageReport: Decodable, Sendable {
+    struct Issue: Decodable, Hashable, Sendable {
+        let path: String
+        let message: String
+    }
+    struct Title: Decodable, Identifiable, Sendable {
+        let id: String
+        let name: String
+        let sizeBytes: Int64
+        let entryCount: Int
+        let complete: Bool
+        let issues: [Issue]
+        let children: [Title]
+        /// `nil` when there is nothing to unfold.
+        var inner: [Title]? { children.isEmpty ? nil : children }
+    }
+    let totalBytes: Int64
+    let complete: Bool
+    let stale: Bool
+    let titles: [Title]
+    let issues: [Issue]
+}
+
+struct PageSize: Codable, Hashable, Sendable {
     let width: Double
     let height: Double
 }

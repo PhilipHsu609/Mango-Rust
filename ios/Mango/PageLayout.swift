@@ -44,3 +44,37 @@ struct PageLayout {
         return low
     }
 }
+
+/// Which pages show together, page by page. Page numbers start at 1.
+enum Spreads {
+    static func make(sizes: [PageSize], double: Bool, coverAlone: Bool) -> [ClosedRange<Int>] {
+        guard double else { return sizes.indices.map { $0 + 1...$0 + 1 } }
+        // A wide page is a scan of two pages already, so it stands alone.
+        let wide = { (page: Int) in sizes[page - 1].width > sizes[page - 1].height }
+        var spreads: [ClosedRange<Int>] = []
+        var first = 1
+        while first <= sizes.count {
+            let alone = first == sizes.count || (first == 1 && coverAlone) || wide(first) || wide(first + 1)
+            spreads.append(first...(alone ? first : first + 1))
+            first = spreads.last!.upperBound + 1
+        }
+        return spreads
+    }
+
+    /// Where the pages of a spread go in `space`, as large as they fit, side by side at
+    /// the same height, with `gap` around each.
+    static func frames(of pages: [PageSize], in space: CGSize, gap: CGFloat, rightToLeft: Bool) -> [CGRect] {
+        let ratios = pages.map { $0.width > 0 && $0.height > 0 ? $0.width / $0.height : 1 }
+        let gaps = gap * CGFloat(pages.count + 1)
+        let height = max(min(space.height - 2 * gap, (space.width - gaps) / ratios.reduce(0, +)), 1)
+        let widths = ratios.map { $0 * height }
+        var left = (space.width - widths.reduce(0, +) - gap * CGFloat(pages.count - 1)) / 2
+        let order = rightToLeft ? Array(pages.indices.reversed()) : Array(pages.indices)
+        var frames = [CGRect](repeating: .zero, count: pages.count)
+        for index in order {
+            frames[index] = CGRect(x: left, y: (space.height - height) / 2, width: widths[index], height: height)
+            left += widths[index] + gap
+        }
+        return frames
+    }
+}

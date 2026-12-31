@@ -17,8 +17,12 @@ struct ReadingProgress {
     /// The page to open the entry on.
     var start: Int { finishedBefore ? 1 : min(max(saved, 1), max(total, 1)) }
 
-    /// The page to save now, if any. `exact` saves any page, when leaving.
-    mutating func pageToSave(current: Int, exact: Bool) -> Int? {
+    /// The page to save now, if any, while these pages show. `exact` saves any page,
+    /// when leaving.
+    mutating func pageToSave(showing pages: ClosedRange<Int>, exact: Bool) -> Int? {
+        // Finished once the last page shows, also as the second of two. Otherwise the
+        // first page counts, so that nothing is skipped where pages show one by one.
+        let current = pages.upperBound == total ? total : pages.lowerBound
         if finishedBefore || current == saved { return nil }
         // Going back a little from the end does not reopen the entry.
         if saved == total && total - current < 5 { return nil }
@@ -26,7 +30,4 @@ struct ReadingProgress {
         saved = current
         return current
     }
-
-    /// Saving failed: `previous` is what the server still has.
-    mutating func restore(_ previous: Int) { saved = previous }
 }

@@ -35,23 +35,21 @@ final class MangoTests: XCTestCase {
     func testProgressIsSavedLikeOnTheWebsite() {
         var progress = ReadingProgress(total: 20, fraction: 0)
         XCTAssertEqual(progress.start, 1)
-        XCTAssertEqual(progress.pageToSave(current: 1, exact: false), 1)
-        XCTAssertNil(progress.pageToSave(current: 4, exact: false))
-        XCTAssertEqual(progress.pageToSave(current: 6, exact: false), 6)
-        XCTAssertEqual(progress.pageToSave(current: 8, exact: true), 8)
-        XCTAssertNil(progress.pageToSave(current: 8, exact: true))
-        XCTAssertEqual(progress.pageToSave(current: 20, exact: false), 20)
-        XCTAssertNil(progress.pageToSave(current: 17, exact: true), "a little back from the end stays finished")
-        XCTAssertEqual(progress.pageToSave(current: 10, exact: true), 10)
-        progress.restore(20)
-        XCTAssertEqual(progress.saved, 20)
+        XCTAssertEqual(progress.pageToSave(showing: 1...1, exact: false), 1)
+        XCTAssertNil(progress.pageToSave(showing: 4...4, exact: false))
+        XCTAssertEqual(progress.pageToSave(showing: 6...6, exact: false), 6)
+        XCTAssertEqual(progress.pageToSave(showing: 8...9, exact: true), 8, "nothing is skipped after a pair")
+        XCTAssertNil(progress.pageToSave(showing: 8...9, exact: true))
+        XCTAssertEqual(progress.pageToSave(showing: 19...20, exact: false), 20, "a pair with the last page finishes")
+        XCTAssertNil(progress.pageToSave(showing: 17...17, exact: true), "a little back from the end stays finished")
+        XCTAssertEqual(progress.pageToSave(showing: 10...10, exact: true), 10)
     }
 
     func testRereadingAFinishedEntryNeverSaves() {
         var progress = ReadingProgress(total: 20, fraction: 1)
         XCTAssertEqual(progress.start, 1)
-        XCTAssertNil(progress.pageToSave(current: 1, exact: true))
-        XCTAssertNil(progress.pageToSave(current: 12, exact: true))
+        XCTAssertNil(progress.pageToSave(showing: 1...1, exact: true))
+        XCTAssertNil(progress.pageToSave(showing: 12...12, exact: true))
     }
 
     func testResumesOnTheExactPage() {
@@ -78,6 +76,55 @@ final class MangoTests: XCTestCase {
         XCTAssertEqual(layout.current(from: 0, to: 800), 0)
         XCTAssertEqual(layout.current(from: 400, to: 1200), 1, "starts in the upper third")
         XCTAssertEqual(layout.current(from: 2920, to: 3720), 4, "the end is the last page")
+    }
+
+    func testPagesArePairedLikeOnTheWebsite() {
+        let page = PageSize(width: 1000, height: 1500), wide = PageSize(width: 2000, height: 1500)
+        let book = [page, page, page, wide, page, page, page]
+        XCTAssertEqual(Spreads.make(sizes: book, double: true, coverAlone: true), [1...1, 2...3, 4...4, 5...6, 7...7])
+        XCTAssertEqual(Spreads.make(sizes: book, double: true, coverAlone: false), [1...2, 3...3, 4...4, 5...6, 7...7])
+        XCTAssertEqual(Spreads.make(sizes: book, double: false, coverAlone: true), (1...7).map { $0...$0 })
+    }
+
+    func testPagesFitTheScreenWithSpaceAround() {
+        let page = PageSize(width: 1000, height: 1500)
+        let screen = CGSize(width: 900, height: 620)
+        XCTAssertEqual(
+            Spreads.frames(of: [page, page], in: screen, gap: 10, rightToLeft: false),
+            [CGRect(x: 45, y: 10, width: 400, height: 600), CGRect(x: 455, y: 10, width: 400, height: 600)]
+        )
+        XCTAssertEqual(Spreads.frames(of: [page, page], in: screen, gap: 10, rightToLeft: true).map(\.minX), [455, 45])
+        // Limited by the width instead.
+        XCTAssertEqual(
+            Spreads.frames(of: [page], in: CGSize(width: 420, height: 900), gap: 10, rightToLeft: false),
+            [CGRect(x: 10, y: 150, width: 400, height: 600)]
+        )
+    }
+
+    func testNamesAreEscapedForAddresses() {
+        XCTAssertEqual(Server.escape("旅 & sea/side?+"), "%E6%97%85%20%26%20sea%2Fside%3F%2B")
+    }
+
+    @MainActor
+    func testDownloadsAreFoundAgainAfterARestart() throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let entry = Entry(
+            id: "e", title: "Book", sortTitle: "Book", titleId: "t", titleTitle: "Title", displayName: "Book",
+            coverUrl: "api/cover/t/e", pages: 2, errMsg: nil
+        )
+        Downloads(root: root).add([entry], of: "Title", from: nil)
+        try Data("cover".utf8).write(to: root.appending(path: "e/0"))
+
+        let downloads = Downloads(root: root)
+        XCTAssertEqual(downloads.books.map(\.id), ["e"])
+        XCTAssertEqual(downloads.done, ["e": 1])
+        XCTAssertFalse(downloads.isComplete(downloads.books[0]))
+        XCTAssertNotNil(downloads.file("e", page: 0))
+        XCTAssertNil(downloads.file("e", page: 1))
+        XCTAssertNil(downloads.sizes(of: entry), "the page sizes are not known yet")
+        downloads.remove("e", server: nil)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: "e").path()))
     }
 
     func testImagesAreDecodedNoWiderThanNeeded() async throws {

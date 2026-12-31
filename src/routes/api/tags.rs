@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use axum::{
     extract::{Path, State},
     Json,
@@ -14,6 +16,25 @@ pub async fn list_tags(
 ) -> Json<serde_json::Value> {
     match state.storage.list_tags().await {
         Ok(tags) => Json(serde_json::json!({"success": true, "tags": tags})),
+        Err(error) => api_failure(error.to_string()),
+    }
+}
+
+/// API route: GET /api/tag_titles
+/// The titles of all tags at once, for clients that list titles by tag.
+#[utoipa::path(get, path = "/api/tag_titles", tag = "library", summary = "List tags with their titles", responses((status = 200, description = "Title IDs by tag")))]
+pub async fn list_tag_titles(
+    State(state): State<AppState>,
+    _username: crate::auth::Username,
+) -> Json<serde_json::Value> {
+    match state.storage.list_tagged_titles().await {
+        Ok(tagged) => {
+            let mut tags = BTreeMap::<String, Vec<String>>::new();
+            for (tag, title_id) in tagged {
+                tags.entry(tag).or_default().push(title_id);
+            }
+            Json(serde_json::json!({"success": true, "tags": tags}))
+        }
         Err(error) => api_failure(error.to_string()),
     }
 }

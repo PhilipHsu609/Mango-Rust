@@ -24,7 +24,7 @@ struct LoginView: View {
                         .accessibilityIdentifier("password")
                         .onSubmit(logIn)
                 } footer: {
-                    if let problem { Text(problem).foregroundStyle(.red) }
+                    if let problem { Text(problem).foregroundStyle(Color.problem) }
                 }
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()

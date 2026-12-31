@@ -44,22 +44,35 @@ enum Images {
 
 struct Cover: View {
     @Environment(AppModel.self) private var model
-    let path: String
-    @State private var image: UIImage?
+    private let path: String
+    private let entry: Entry.ID?
+    @State private var shown: (url: URL, image: UIImage)?
+
+    init(entry: Entry) {
+        path = entry.coverUrl
+        self.entry = entry.id
+    }
+
+    init(title: Title) {
+        path = title.coverUrl
+        entry = nil
+    }
 
     var body: some View {
-        let url = model.server?.url(path)?.absoluteURL
+        let url = entry.flatMap { model.downloads.file($0, page: 0) } ?? model.server?.url(path)
         Color.surface
             .aspectRatio(2 / 3, contentMode: .fit)
             .overlay {
-                if let shown = image ?? url.flatMap(Images.keptCover) {
-                    Image(uiImage: shown).resizable().scaledToFill()
+                // The old cover stays until a changed one is there.
+                if let image = url.flatMap(Images.keptCover) ?? shown?.image {
+                    Image(uiImage: image).resizable().scaledToFill()
                 }
             }
             .clipped()
             .task(id: url) {
-                guard let url, let server = model.server else { return }
-                image = try? await Images.cover(url, from: server)
+                guard let url, shown?.url != url, let server = model.server,
+                      let image = try? await Images.cover(url, from: server) else { return }
+                shown = (url, image)
             }
     }
 }

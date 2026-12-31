@@ -28,6 +28,8 @@ test.describe('Reading progress API', () => {
     expect(await percentages(user, title.id)).toEqual([0, 0, 0, 0, 0]);
     expect(await continueReading(user)).toEqual(nothing);
     expect(await startReadingNames(user)).toEqual(TITLE_NAMES);
+    const lastRead = async () => (await (await user.get('/api/library/last_read')).json()).last_read;
+    expect(await lastRead()).toEqual({});
 
     for (const page of [1, 10]) {
       const response = await put(page);
@@ -38,6 +40,9 @@ test.describe('Reading progress API', () => {
       expect(continued.entries.map(({ id }) => id)).toEqual([page === 1 ? entry.id : title.entries[1].id]);
       expect(continued.entry_percentages).toEqual([page === 1 ? 0.1 : 0]);
       expect(await startReadingNames(user)).toEqual(TITLE_NAMES.slice(1));
+      const times = await lastRead();
+      expect(Object.keys(times)).toEqual([entry.id]);
+      expect(Math.abs(times[entry.id] - Date.now() / 1000)).toBeLessThan(60);
     }
     for (const page of [-1, 11]) {
       const response = await put(page);

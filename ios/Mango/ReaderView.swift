@@ -4,45 +4,41 @@ import SwiftUI
 final class ReaderModel {
     let entry: Entry
     private let app: AppModel
-    private(set) var pages: PageScrollView?
-    private(set) var page: Int
+    private(set) var view: PagesView?
+    /// The pages on the screen.
+    private(set) var pages: ClosedRange<Int>
     private(set) var problem: String?
-    private(set) var saveFailed = false
+    private(set) var saveProblem: String?
     private(set) var atEnd = false
     var showsControls = false
     private var progress: ReadingProgress
+    private var sizes: [PageSize] = []
 
-    init(entry: Entry, app: AppModel) {
+    init(entry: Entry, fromStart: Bool, app: AppModel) {
         self.entry = entry
         self.app = app
         let progress = ReadingProgress(total: entry.pages, fraction: app.progress[entry.id] ?? 0)
         self.progress = progress
-        page = progress.start
+        let page = fromStart ? 1 : progress.start
+        pages = page...page
+    }
+
+    var position: String {
+        (pages.count == 1 ? "\(pages.lowerBound)" : "\(pages.lowerBound)–\(pages.upperBound)") + " / \(entry.pages)"
     }
 
     func load() async {
-        guard let server = app.server, pages == nil else { return }
+        guard let server = app.server, view == nil else { return }
         problem = nil
         do {
-            let sizes = try await server.pageSizes(entry)
+            let sizes = if let kept = app.downloads.sizes(of: entry) { kept } else { try await server.pageSizes(entry) }
             guard sizes.count == entry.pages, !sizes.isEmpty else {
                 throw ServerError.refused("The book has changed. Refresh the library and open it again.")
             }
             let ratios = sizes.map { $0.width > 0 ? $0.height / $0.width : 1 }
             progress.longPages = ratios.reduce(0, +) / Double(ratios.count) > 2
-
-            let view = PageScrollView(sizes: sizes, page: page) { [entry] page, width in
-                guard let url = server.pageURL(entry, page) else { throw URLError(.badURL) }
-                return try await Images.load(url, from: server, width: width)
-            }
-            view.onPage = { [weak self] page in
-                self?.page = page
-                self?.save(exact: false)
-            }
-            view.onEnd = { [weak self] atEnd in withAnimation { self?.atEnd = atEnd } }
-            view.onTap = { [weak self] in withAnimation(.snappy) { self?.showsControls.toggle() } }
-            view.onDrag = { [weak self] in withAnimation(.snappy) { self?.showsControls = false } }
-            pages = view
+            self.sizes = sizes
+            arrange()
             save(exact: false)
         } catch is CancellationError {
         } catch let error as URLError where error.code == .cancelled {
@@ -51,67 +47,105 @@ final class ReaderModel {
         }
     }
 
+    /// The image of a page, from the phone if it is there.
+    func image(_ page: Int, width: Double, preview: Bool = false) async throws -> UIImage {
+        guard let server = app.server,
+              let url = app.downloads.file(entry.id, page: page) ?? server.pageURL(entry, page, preview: preview)
+        else { throw URLError(.badURL) }
+        return try await Images.load(url, from: server, width: width)
+    }
+
+    /// On opening, and when the reading settings change.
+    func arrange() {
+        guard !sizes.isEmpty else { return }
+        let settings = Settings.shared
+        let load: PageLoader.Load = { [weak self] page, width in
+            guard let self else { throw CancellationError() }
+            return try await image(page, width: width)
+        }
+        view?.loader.stop()
+        let view = settings.arrangement.paged
+            ? TurnedPages(sizes: sizes, page: pages.lowerBound, gap: settings.gap, arrangement: settings.arrangement, load: load)
+            : ScrolledPages(sizes: sizes, page: pages.lowerBound, gap: settings.gap, load: load)
+        view.onPages = { [weak self] pages in
+            self?.pages = pages
+            self?.save(exact: false)
+        }
+        view.onEnd = { [weak self] atEnd in withAnimation { self?.atEnd = atEnd } }
+        view.onTap = { [weak self] in withAnimation(.snappy) { self?.showsControls.toggle() } }
+        view.onDrag = { [weak self] in withAnimation(.snappy) { self?.showsControls = false } }
+        view.turnsPages = { [weak self] in self?.showsControls == false }
+        atEnd = false
+        self.view = view
+    }
+
     func close() {
         save(exact: true)
-        pages?.stop()
+        view?.loader.stop()
     }
 
     func save(exact: Bool) {
         // Nothing has been read before the pages are there.
-        guard pages != nil, let server = app.server else { return }
-        let previous = progress.saved
-        guard let saving = progress.pageToSave(current: page, exact: exact) else { return }
-        app.setProgress(entry, page: saving)
-        // Finishes also when the app is left at this moment.
-        let background = UIApplication.shared.beginBackgroundTask()
+        guard view != nil, let page = progress.pageToSave(showing: pages, exact: exact) else { return }
         Task {
             do {
-                try await server.saveProgress(entry, page: saving)
-                saveFailed = false
+                try await app.saveProgress(entry, page: page)
+                saveProblem = nil
             } catch {
-                progress.restore(previous)
-                saveFailed = true
+                saveProblem = error.localizedDescription
             }
-            UIApplication.shared.endBackgroundTask(background)
         }
     }
 }
 
-/// Shows an entry, and the next one of the same title after it.
+/// Shows an entry, and others of the same title after it.
 struct ReaderView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    let title: Title
+    private let entries: [Entry]
     @State private var entry: Entry
+    @State private var fromStart: Bool
 
     init(opening: Opening) {
-        title = opening.title
+        entries = (opening.title?.entries ?? [opening.entry]).filter { $0.errMsg == nil }
         _entry = State(initialValue: opening.entry)
+        _fromStart = State(initialValue: opening.fromStart)
     }
 
     var body: some View {
-        EntryReader(entry: entry, app: app, next: next, open: { entry = $0 }, close: { dismiss() })
-            .id(entry.id)
-            .onDisappear { Task { await app.refreshContinueReading() } }
-    }
-
-    private var next: Entry? {
-        let readable = title.entries.filter { $0.errMsg == nil }
-        guard let index = readable.firstIndex(of: entry), index + 1 < readable.count else { return nil }
-        return readable[index + 1]
+        EntryReader(entry: entry, fromStart: fromStart, app: app, entries: entries) {
+            fromStart = false
+            entry = $0
+        } close: {
+            dismiss()
+        }
+        .id(entry.id)
+        // Always dark, in the chosen colors.
+        .environment(\.colorScheme, .dark)
+        .onDisappear { app.updateRows() }
     }
 }
 
 private struct EntryReader: View {
     @Environment(\.scenePhase) private var phase
     @State private var model: ReaderModel
-    let next: Entry?
+    @State private var sheet: Sheet?
+    @State private var settings = Settings.shared
+    let entries: [Entry]
     let open: (Entry) -> Void
     let close: () -> Void
 
-    init(entry: Entry, app: AppModel, next: Entry?, open: @escaping (Entry) -> Void, close: @escaping () -> Void) {
-        _model = State(initialValue: ReaderModel(entry: entry, app: app))
-        self.next = next
+    private enum Sheet: Identifiable {
+        case entries, settings
+        var id: Self { self }
+    }
+
+    init(
+        entry: Entry, fromStart: Bool, app: AppModel, entries: [Entry],
+        open: @escaping (Entry) -> Void, close: @escaping () -> Void
+    ) {
+        _model = State(initialValue: ReaderModel(entry: entry, fromStart: fromStart, app: app))
+        self.entries = entries
         self.open = open
         self.close = close
     }
@@ -119,27 +153,30 @@ private struct EntryReader: View {
     var body: some View {
         ZStack {
             Color.black
-            if let pages = model.pages {
-                Pages(view: pages)
+            if let view = model.view {
+                Pages(view: view).id(ObjectIdentifier(view))
             } else if let problem = model.problem {
                 VStack(spacing: 16) {
                     Text(problem).multilineTextAlignment(.center)
-                    Button("Try again") { Task { await model.load() } }.buttonStyle(.glassProminent)
+                    Button("Try again") { Task { await model.load() } }
+                        .buttonStyle(.glassProminent)
+                        .foregroundStyle(Color.base)
                     Button("Close", action: close).buttonStyle(.glass)
                 }
                 .padding()
             } else {
-                Cover(path: model.entry.coverUrl).opacity(0.4)
+                Cover(entry: model.entry).opacity(0.4)
                 ProgressView()
             }
         }
+        .foregroundStyle(Color.ink)
         .ignoresSafeArea()
         .overlay(alignment: .bottom) {
             if model.showsControls { controls } else if model.atEnd { end }
         }
         .overlay(alignment: .top) {
-            if model.saveFailed {
-                Label("Your progress could not be saved.", systemImage: "exclamationmark.triangle")
+            if let problem = model.saveProblem {
+                Label("Your progress could not be saved. \(problem)", systemImage: "exclamationmark.triangle")
                     .font(.footnote).padding(10).glassEffect()
             }
         }
@@ -148,26 +185,39 @@ private struct EntryReader: View {
         .task { await model.load() }
         .onDisappear { model.close() }
         .onChange(of: phase) { if phase != .active { model.save(exact: true) } }
+        .onChange(of: settings.arrangement) { model.arrange() }
+        .onChange(of: settings.gap) { model.view?.gap = settings.gap }
+        .sheet(item: $sheet) { sheet in
+            NavigationStack {
+                switch sheet {
+                case .entries: entryList
+                case .settings: ThemedForm { ReadingSettings() }.navigationTitle("Reading settings")
+                }
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .presentationDetents([.medium, .large])
+            .environment(\.colorScheme, .dark)
+        }
     }
 
     private var controls: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 12) {
-                Button("Close", systemImage: "xmark", action: close)
-                    .labelStyle(.iconOnly)
-                    .frame(width: 44, height: 44)
-                    .contentShape(.rect)
+            HStack(spacing: 4) {
+                control("Close", "xmark", close)
                 VStack(alignment: .leading) {
                     Text(model.entry.name.name).font(.subheadline.bold()).lineLimit(1)
-                    Text("\(model.page) / \(model.entry.pages)")
+                    Text(model.position)
                         .font(.caption).foregroundStyle(.secondary).monospacedDigit()
                         .accessibilityIdentifier("page-number")
                 }
                 Spacer(minLength: 0)
+                if entries.count > 1 { control("Entries", "list.bullet") { sheet = .entries } }
+                control("Reading settings", "slider.horizontal.3") { sheet = .settings }
             }
             if model.entry.pages > 1 {
+                PageStrip(model: model)
                 Slider(
-                    value: Binding(get: { Double(model.page) }, set: { model.pages?.go(to: Int($0.rounded())) }),
+                    value: Binding(get: { Double(model.pages.lowerBound) }, set: { model.view?.go(to: Int($0.rounded())) }),
                     in: 1...Double(model.entry.pages)
                 )
                 .accessibilityLabel("Page")
@@ -177,13 +227,21 @@ private struct EntryReader: View {
         .padding(12)
         .glassEffect(in: .rect(cornerRadius: 28))
         .padding(.horizontal, 12)
+        .frame(maxWidth: 700)
         .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    private func control(_ name: String, _ image: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(name, systemImage: image).labelStyle(.iconOnly).frame(width: 44, height: 44).contentShape(.rect)
+        }
     }
 
     private var end: some View {
         HStack(spacing: 12) {
             Button(action: close) { Text("Close").frame(maxWidth: .infinity) }.buttonStyle(.glass)
-            if let next {
+            if let index = entries.firstIndex(where: { $0.id == model.entry.id }), index + 1 < entries.count {
+                let next = entries[index + 1]
                 Button { open(next) } label: { Text("Next: \(next.name.name)").lineLimit(1).frame(maxWidth: .infinity) }
                     .buttonStyle(.glassProminent)
                     .foregroundStyle(Color.base)
@@ -191,12 +249,117 @@ private struct EntryReader: View {
         }
         .controlSize(.extraLarge)
         .padding()
+        .frame(maxWidth: 700)
         .transition(.opacity)
+    }
+
+    private var entryList: some View {
+        ScrollViewReader { reader in
+            List(entries) { entry in
+                Button {
+                    sheet = nil
+                    if entry.id != model.entry.id { open(entry) }
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(entry.name.name)
+                            if let label = entry.name.labels.first { Text(label).font(.caption).foregroundStyle(.secondary) }
+                        }
+                        Spacer()
+                        if entry.id == model.entry.id { Image(systemName: "book").foregroundStyle(Color.accent) }
+                    }
+                }
+                .foregroundStyle(Color.ink)
+                .listRowBackground(Color.raised)
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.base)
+            .navigationTitle("Entries")
+            .onAppear { reader.scrollTo(model.entry.id, anchor: .center) }
+        }
     }
 }
 
 private struct Pages: UIViewRepresentable {
-    let view: PageScrollView
-    func makeUIView(context: Context) -> PageScrollView { view }
-    func updateUIView(_ view: PageScrollView, context: Context) {}
+    let view: PagesView
+    func makeUIView(context: Context) -> PagesView { view }
+    func updateUIView(_ view: PagesView, context: Context) {}
+}
+
+/// Small pictures of all pages, to find one again.
+private struct PageStrip: View {
+    let model: ReaderModel
+
+    var body: some View {
+        ScrollViewReader { reader in
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 6) {
+                    ForEach(1...model.entry.pages, id: \.self) { page in
+                        Button { model.view?.go(to: page) } label: {
+                            PagePreview(model: model, page: page, current: model.pages.contains(page))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .frame(height: 76)
+            .onAppear { reader.scrollTo(model.pages.lowerBound, anchor: .center) }
+            .onChange(of: model.pages.lowerBound) { reader.scrollTo(model.pages.lowerBound, anchor: .center) }
+        }
+    }
+}
+
+private struct PagePreview: View {
+    let model: ReaderModel
+    let page: Int
+    let current: Bool
+    @State private var image: UIImage?
+
+    var body: some View {
+        Color.surface
+            .frame(width: 52, height: 76)
+            .overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } }
+            .clipShape(.rect(cornerRadius: 6))
+            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(current ? Color.accent : .clear, lineWidth: 2) }
+            .accessibilityLabel("Preview of page \(page)")
+            .task {
+                // Only where the strip rests, to spare the server's disk.
+                guard image == nil, (try? await Task.sleep(for: .milliseconds(200))) != nil else { return }
+                image = try? await model.image(page, width: 160, preview: true)
+            }
+    }
+}
+
+/// Used in the reader and in the app's settings.
+struct ReadingSettings: View {
+    @State private var settings = Settings.shared
+
+    var body: some View {
+        Section {
+            Picker("Mode", selection: $settings.arrangement.paged) {
+                Text("Scroll").tag(false)
+                Text("Page by page").tag(true)
+            }
+            .pickerStyle(.segmented)
+            LabeledContent("Space between pages") {
+                Slider(value: $settings.gap, in: 0...50, step: 1).frame(width: 150)
+                Text("\(Int(settings.gap))").monospacedDigit().frame(width: 26, alignment: .trailing)
+            }
+        }
+        if settings.arrangement.paged {
+            Section {
+                Toggle(isOn: $settings.arrangement.doublePages) {
+                    Text("Double pages")
+                    Text("When the phone is turned sideways")
+                }
+                if settings.arrangement.doublePages {
+                    Toggle(isOn: $settings.arrangement.coverAlone) {
+                        Text("First page alone")
+                        Text("Switch this if pages are paired wrongly")
+                    }
+                }
+                Toggle("Right to left", isOn: $settings.arrangement.rightToLeft)
+            }
+        }
+    }
 }

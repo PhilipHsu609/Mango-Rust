@@ -1,30 +1,69 @@
 import XCTest
 
 /// Runs against a real Mango server with the library made by `test-server.sh`.
-final class ReadingTests: XCTestCase {
-    private let app = XCUIApplication()
+/// The tests of a class run in the order of their names and build on each other.
+class AppTestCase: XCTestCase {
+    let app = XCUIApplication()
 
-    override func setUp() { continueAfterFailure = false }
+    override func setUp() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+    }
 
-    private func shot(_ name: String) {
+    func shot(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
     }
 
-    private func type(_ text: String, into field: XCUIElement) {
+    func type(_ text: String, into field: XCUIElement) {
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText(text)
     }
 
-    private func card(_ name: String) -> XCUIElement {
+    func button(_ name: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
     }
 
-    private var pageNumber: XCUIElement { app.staticTexts["page-number"] }
+    func tap(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(button(name).waitForExistence(timeout: 10), "no button \(name)", file: file, line: line)
+        button(name).tap()
+    }
 
-    func testLogInReadAndResume() {
+    func open(tab: String) { app.tabBars.buttons[tab].firstMatch.tap() }
+
+    func choose(_ action: String, for card: String) {
+        XCTAssertTrue(button(card).waitForExistence(timeout: 10))
+        button(card).press(forDuration: 1)
+        tap(action)
+    }
+
+    func toggle(_ name: String) {
+        let row = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        let knob = row.switches.firstMatch
+        if knob.exists { knob.tap() } else { row.tap() }
+    }
+
+    var pageNumber: XCUIElement { app.staticTexts["page-number"] }
+
+    /// Taps the middle of a page, which shows the controls.
+    func showControls() {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
+        XCTAssertTrue(pageNumber.waitForExistence(timeout: 5))
+    }
+
+    func waitForPage(_ number: Int) {
+        let page = app.images["Page \(number)"]
+        let loaded = expectation(for: NSPredicate(format: "exists == true AND value == 'Loaded'"), evaluatedWith: page)
+        wait(for: [loaded], timeout: 15)
+    }
+}
+
+final class ReadingTests: AppTestCase {
+    func test1LogInReadAndResume() {
         app.launch()
         type("http://127.0.0.1:9096", into: app.textFields["address"])
         type("reader", into: app.textFields["username"])
@@ -34,75 +73,250 @@ final class ReadingTests: XCTestCase {
         type("password1", into: app.secureTextFields["password"])
         app.buttons["log-in"].tap()
 
-        XCTAssertTrue(card("Blue Kettle").waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Not started yet"].waitForExistence(timeout: 20))
         // iOS may offer to save the password.
         let notNow = app.buttons["Not Now"]
         if notNow.waitForExistence(timeout: 3) { notNow.tap() }
-        sleep(2)
-        shot("1 library")
+        shot("10 home")
 
-        card("Blue Kettle").tap()
-        XCTAssertTrue(card("Letters Never Sent").waitForExistence(timeout: 5))
+        open(tab: "Library")
+        tap("Blue Kettle")
+        XCTAssertTrue(button("Midnight Laundry").waitForExistence(timeout: 5))
         sleep(1)
-        shot("2 title")
-
-        card("Letters Never Sent").tap()
-        let page = app.images["Page 1"]
-        XCTAssertTrue(page.waitForExistence(timeout: 10))
-        sleep(2)
-        shot("3 reader")
+        shot("11 title")
+        tap("Letters Never Sent")
+        waitForPage(1)
         app.swipeUp()
         app.swipeUp()
         sleep(1)
-        app.tap()
-        XCTAssertTrue(pageNumber.waitForExistence(timeout: 5))
-        shot("4 controls")
+        showControls()
+        sleep(2)
+        shot("12 controls")
         XCTAssertNotEqual(pageNumber.label, "1 / 12")
-
-        // The slider jumps, and the last page finishes the entry.
         app.sliders.firstMatch.adjust(toNormalizedSliderPosition: 0.5)
-        sleep(2)
-        shot("5 slider")
+        sleep(1)
         let left = pageNumber.label
-        app.buttons["Close"].tap()
+        tap("Close")
 
-        // Reopens on the same page, also after a restart.
-        XCTAssertTrue(card("Letters Never Sent").waitForExistence(timeout: 5))
+        // Reopens on the same page after a restart.
+        XCTAssertTrue(button("Letters Never Sent").waitForExistence(timeout: 5))
         app.terminate()
         app.launch()
         XCTAssertTrue(app.staticTexts["Continue reading"].waitForExistence(timeout: 15))
+        sleep(1)
+        shot("13 continue reading")
+        tap("Letters Never Sent")
         sleep(2)
-        shot("6 continue reading")
-        card("Letters Never Sent").tap()
-        sleep(3)
-        app.tap()
-        XCTAssertTrue(pageNumber.waitForExistence(timeout: 5))
+        showControls()
         XCTAssertEqual(pageNumber.label, left)
 
+        // The last page offers the next entry.
         app.sliders.firstMatch.adjust(toNormalizedSliderPosition: 1)
         sleep(1)
         app.swipeUp()
         app.swipeUp()
-        XCTAssertTrue(card("Next: Midnight Laundry").waitForExistence(timeout: 5))
-        shot("7 end")
-        card("Next: Midnight Laundry").tap()
-        sleep(2)
-        app.tap()
-        XCTAssertTrue(pageNumber.waitForExistence(timeout: 5))
+        tap("Next: Midnight Laundry")
+        waitForPage(1)
+        showControls()
         XCTAssertEqual(pageNumber.label, "1 / 4")
+        tap("Close")
+    }
+
+    func test2PageByPage() {
+        app.launch()
+        open(tab: "Library")
+        choose("Show entries", for: "Blue Kettle")
+        // Finished before, so it starts over.
+        tap("Letters Never Sent")
+        waitForPage(1)
+        showControls()
+        XCTAssertEqual(pageNumber.label, "1 / 12")
+        tap("Reading settings")
+        tap("Page by page")
+        toggle("Double pages")
+        shot("20 reading settings")
+        app.navigationBars["Reading settings"].swipeDown(velocity: .fast)
+        showControlsAgain()
+
+        // Upright, pages show one by one.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
+        turn(right: true)
+        showControls()
+        XCTAssertEqual(pageNumber.label, "2 / 12")
+        shot("21 page by page")
+        hideControls()
 
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(2)
-        shot("8 landscape")
-        XCUIDevice.shared.orientation = .portrait
-        app.buttons["Close"].tap()
-
-        // Search finds entries by their own name.
-        let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
-        type("laundry", into: search)
-        XCTAssertTrue(app.staticTexts["Entries"].waitForExistence(timeout: 5))
+        showControls()
+        XCTAssertEqual(pageNumber.label, "2–3 / 12")
+        hideControls()
+        waitForPage(3)
+        shot("22 double pages")
+        // Two quick taps turn twice: past the wide page 4 to 5 and 6.
+        turn(right: true)
+        turn(right: true)
         sleep(1)
-        shot("9 search")
+        showControls()
+        XCTAssertEqual(pageNumber.label, "5–6 / 12")
+        hideControls()
+        app.swipeRight()
+        sleep(1)
+        showControls()
+        XCTAssertEqual(pageNumber.label, "4 / 12")
+
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        if !pageNumber.exists { showControls() }
+        XCTAssertEqual(pageNumber.label, "4 / 12")
+        tap("Reading settings")
+        tap("Scroll")
+        app.navigationBars["Reading settings"].swipeDown(velocity: .fast)
+        showControlsAgain()
+        XCTAssertEqual(pageNumber.label, "4 / 12")
+        tap("Entries")
+        XCTAssertTrue(app.navigationBars["Entries"].waitForExistence(timeout: 5))
+        shot("23 entries")
+        app.collectionViews.buttons.matching(NSPredicate(format: "label CONTAINS 'Midnight Laundry'")).firstMatch.tap()
+        waitForPage(1)
+        showControls()
+        XCTAssertEqual(pageNumber.label, "1 / 4")
+        tap("Close")
+    }
+
+    /// After a sheet, the controls are still there or can be shown.
+    private func showControlsAgain() {
+        sleep(1)
+        if !pageNumber.exists { showControls() }
+    }
+
+    private func hideControls() {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        sleep(1)
+        XCTAssertFalse(pageNumber.exists)
+    }
+
+    private func turn(right: Bool) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: right ? 0.9 : 0.1, dy: 0.3)).tap()
+    }
+
+    func test3EditAndFind() {
+        app.launch()
+        open(tab: "Library")
+        choose("Edit tags", for: "Tanuki Post")
+        type("cozy & warm/ish", into: app.textFields["new-tag"])
+        app.buttons["Add"].tap()
+        XCTAssertTrue(button("Remove cozy").waitForExistence(timeout: 10))
+        shot("30 tags")
+        app.buttons["Done"].tap()
+
+        choose("Edit name or cover", for: "Harbor Train")
+        type("Night Train", into: app.textFields["name"])
+        shot("31 edit")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(button("Night Train").waitForExistence(timeout: 10))
+
+        // The broken file is deleted for good.
+        choose("Show entries", for: "Copper Radio")
+        choose("Delete file", for: "Broken")
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
+        shot("32 delete")
+        app.alerts.buttons["Delete file"].tap()
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: button("Broken"))
+        wait(for: [gone], timeout: 15)
+        choose("Mark as read", for: "Vol. 1")
+        shot("33 title after deleting")
+        app.navigationBars["Copper Radio"].swipeDown(velocity: .fast)
+        sleep(1)
+
+        open(tab: "Search")
+        XCTAssertTrue(button("cozy & warm/ish").waitForExistence(timeout: 5))
+        shot("34 search")
+        button("cozy & warm/ish").tap()
+        XCTAssertTrue(button("Tanuki Post").waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        type("laundry", into: app.searchFields.firstMatch)
+        XCTAssertTrue(button("Midnight Laundry").waitForExistence(timeout: 5))
+        shot("35 found")
+    }
+
+    func test4SettingsAndDownload() {
+        app.launch()
+        open(tab: "Library")
+        choose("Show entries", for: "Blue Kettle")
+        choose("Download", for: "Midnight Laundry")
+        choose("Mark as unread", for: "Midnight Laundry")
+        app.navigationBars["Blue Kettle"].swipeDown(velocity: .fast)
+        sleep(1)
+        open(tab: "Downloads")
+        XCTAssertTrue(button("Midnight Laundry").waitForExistence(timeout: 5))
+        let done = expectation(for: NSPredicate(format: "count == 0"), evaluatedWith: app.progressIndicators)
+        wait(for: [done], timeout: 20)
+        shot("40 downloads")
+
+        open(tab: "Settings")
+        tap("Scan for new files")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS ' titles in '")).firstMatch.waitForExistence(timeout: 20)
+            || button(" titles in ").exists)
+        shot("41 settings")
+        tap("Storage")
+        XCTAssertTrue(app.staticTexts["Velvet Museum"].waitForExistence(timeout: 5))
+        shot("42 storage")
+        app.navigationBars.buttons["Settings"].firstMatch.tap()
+        tap("Missing items")
+        // The file deleted before is not missing: it was removed on purpose.
+        XCTAssertTrue(app.staticTexts["Nothing is missing"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons["Settings"].firstMatch.tap()
+
+        tap("Gruvbox")
+        tap("Light")
+        sleep(1)
+        shot("43 light")
+        open(tab: "Library")
+        sleep(1)
+        shot("44 light library")
+        open(tab: "Settings")
+        tap("Dark")
+
+        app.swipeUp()
+        tap("Users")
+        tap("New user")
+        type("friend", into: app.textFields["new-username"])
+        type("password2", into: app.secureTextFields["new-password"])
+        app.buttons["Create user"].tap()
+        XCTAssertTrue(button("friend").waitForExistence(timeout: 10))
+        shot("45 users")
+    }
+}
+
+/// Runs while the server is stopped, after the tests above.
+final class OfflineTests: AppTestCase {
+    func testReadsADownloadWithoutTheServer() {
+        app.launch()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'No connection'")).firstMatch.waitForExistence(timeout: 20))
+        shot("50 home without a connection")
+        open(tab: "Downloads")
+        tap("Midnight Laundry")
+        waitForPage(1)
+        showControls()
+        app.sliders.firstMatch.adjust(toNormalizedSliderPosition: 0.67)
+        sleep(1)
+        XCTAssertEqual(pageNumber.label, "3 / 4")
+        waitForPage(3)
+        shot("51 reading without a connection")
+        tap("Close")
+        XCTAssertTrue(button("Midnight Laundry").waitForExistence(timeout: 5))
+        sleep(1)
+    }
+}
+
+/// Runs after the server was started again. The workflow then checks the progress there.
+final class SyncTests: AppTestCase {
+    func testSendsTheProgressWithTheNextConnection() {
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Continue reading"].waitForExistence(timeout: 20))
+        XCTAssertTrue(button("Midnight Laundry").exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'No connection'")).firstMatch.exists)
+        sleep(3)
     }
 }

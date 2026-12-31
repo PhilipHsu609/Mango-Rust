@@ -1,9 +1,26 @@
 #!/usr/bin/env bash
 # Starts Mango on port 9096 with a small library, for the iPhone tests.
 # Expects `cargo build` to have run. Log in as reader / password1.
+# `stop` stops it; `start` starts it again with what is there.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 work=$PWD/ios/test-server
+
+start() {
+  nohup target/debug/mango-rust --config "$work/config.yml" >> "$work/log" 2>&1 &
+  for _ in $(seq 60); do
+    curl -sf -o /dev/null http://127.0.0.1:9096/login && exit 0
+    sleep 0.5
+  done
+  cat "$work/log"
+  exit 1
+}
+if [ "${1-}" = stop ]; then
+  pkill -f "$work/config.yml"
+  exit
+fi
+[ "${1-}" = start ] && start
+
 rm -rf "$work"
 mkdir -p "$work"
 python3 - "$work/library" <<'PY'
@@ -47,11 +64,5 @@ upload_path: $work/uploads
 session_secret: test
 thumbnail_generation_interval_hours: 0
 CONFIG
-target/debug/mango-rust --config "$work/config.yml" admin user add -u reader -p password1
-nohup target/debug/mango-rust --config "$work/config.yml" > "$work/log" 2>&1 &
-for _ in $(seq 60); do
-  curl -sf -o /dev/null http://127.0.0.1:9096/login && exit 0
-  sleep 0.5
-done
-cat "$work/log"
-exit 1
+target/debug/mango-rust --config "$work/config.yml" admin user add -u reader -p password1 -a
+start

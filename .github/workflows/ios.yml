@@ -17,22 +17,51 @@ concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash -eo pipefail {0}
+
 jobs:
   app:
     name: Test and build
     runs-on: macos-26
     timeout-minutes: 45
+    env:
+      XCODEBUILD: >-
+        xcodebuild -project Mango.xcodeproj -scheme Mango -derivedDataPath build/simulator
+        -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' -parallel-testing-enabled NO
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Install tools
+        run: brew install --quiet xcodegen libarchive
+
+      # First, because it finds mistakes in the code soonest.
+      - name: Build the .ipa
+        run: |
+          xcodegen generate
+          xcodebuild -project Mango.xcodeproj -scheme Mango -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/device \
+            CODE_SIGNING_ALLOWED=NO build | xcbeautify --quiet
+          mkdir -p build/Payload
+          cp -R build/device/Build/Products/Release-iphoneos/Mango.app build/Payload/
+          # Signed without an identity. LiveContainer replaces the signature with its own.
+          codesign --force --sign - build/Payload/Mango.app
+          cd build && zip -qry Mango.ipa Payload
+        working-directory: ios
+
+      - name: Keep the .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mango.ipa
+          path: ios/build/Mango.ipa
+          if-no-files-found: error
+
       # Takes minutes, so it starts while the server is compiled.
       - name: Start the simulator
         run: xcrun simctl boot "$(xcrun simctl list devices 'iOS 26.5' -j | jq -r '.devices[][]|select(.name=="iPhone 17 Pro").udid')"
-
-      - name: Install tools
-        run: brew install --quiet xcodegen libarchive
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
@@ -45,43 +74,36 @@ jobs:
           cargo build
           ./ios/test-server.sh
 
-      - name: Generate the Xcode project
-        run: xcodegen generate
-        working-directory: ios
-
-      - name: Build the .ipa
-        run: |
-          xcodebuild -project Mango.xcodeproj -scheme Mango -configuration Release \
-            -destination 'generic/platform=iOS' -derivedDataPath build/device \
-            CODE_SIGNING_ALLOWED=NO build | xcbeautify --quiet
-          mkdir -p build/Payload
-          cp -R build/device/Build/Products/Release-iphoneos/Mango.app build/Payload/
-          # Signed without an identity. LiveContainer replaces the signature with its own.
-          codesign --force --sign - build/Payload/Mango.app
-          cd build && zip -qry Mango.ipa Payload
-        working-directory: ios
-        shell: bash -eo pipefail {0}
-
-      - name: Keep the .ipa
-        uses: actions/upload-artifact@v4
-        with:
-          name: Mango.ipa
-          path: ios/build/Mango.ipa
-          if-no-files-found: error
-
       - name: Test in the simulator
         run: |
-          xcodebuild -project Mango.xcodeproj -scheme Mango \
-            -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' \
-            -derivedDataPath build/simulator -resultBundlePath build/tests.xcresult \
-            -parallel-testing-enabled NO test | xcbeautify
+          eval "$XCODEBUILD -resultBundlePath build/tests.xcresult" \
+            -skip-testing:MangoUITests/OfflineTests -skip-testing:MangoUITests/SyncTests test | xcbeautify
         working-directory: ios
-        shell: bash -eo pipefail {0}
+
+      - name: Test without the server, and after its return
+        run: |
+          ./test-server.sh stop
+          eval "$XCODEBUILD -resultBundlePath build/offline.xcresult" \
+            -only-testing:MangoUITests/OfflineTests test-without-building | xcbeautify
+          ./test-server.sh start
+          eval "$XCODEBUILD -resultBundlePath build/sync.xcresult" \
+            -only-testing:MangoUITests/SyncTests test-without-building | xcbeautify
+          api=http://127.0.0.1:9096/api
+          title=$(curl -sf -u reader:password1 $api/library | jq -r '.titles[]|select(.title=="Blue Kettle").id')
+          curl -sf -u reader:password1 "$api/book/$title?percentage=1" | jq -e '
+            [.entries[].title, .entry_percentages] | tostring | debug' > /dev/null
+          curl -sf -u reader:password1 "$api/book/$title?percentage=1" | jq -e '
+            (.entries | map(.title | contains("Midnight Laundry")) | index(true)) as $i | .entry_percentages[$i] == 0.75'
+        working-directory: ios
 
       - name: Take the pictures out of the test results
         if: always()
         run: |
-          xcrun xcresulttool export attachments --path build/tests.xcresult --output-path build/pictures || true
+          for name in tests offline sync; do
+            [ -d build/$name.xcresult ] || continue
+            xcrun xcresulttool export attachments --path build/$name.xcresult --output-path build/pictures/$name || true
+          done
+          mkdir -p build/pictures
           cp test-server/log build/pictures/server.log || true
         working-directory: ios
 
