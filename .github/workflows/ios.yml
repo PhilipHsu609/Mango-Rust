@@ -1,0 +1,88 @@
+name: iPhone App
+
+# Tests the app in a simulator against a real server, and builds an unsigned .ipa.
+on:
+  push:
+    branches: [main]
+    paths: ['ios/**', .github/workflows/ios.yml]
+  pull_request:
+    branches: [main]
+    paths: ['ios/**', .github/workflows/ios.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: Test and build
+    runs-on: macos-26
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install tools
+        run: brew install --quiet xcodegen libarchive
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Start a Mango server
+        run: |
+          export PKG_CONFIG_PATH="$(brew --prefix libarchive)/lib/pkgconfig"
+          cargo build
+          ./ios/test-server.sh
+
+      - name: Generate the Xcode project
+        run: xcodegen generate
+        working-directory: ios
+
+      - name: Build the .ipa
+        run: |
+          xcodebuild -project Mango.xcodeproj -scheme Mango -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/device \
+            CODE_SIGNING_ALLOWED=NO build | xcbeautify --quiet
+          mkdir -p build/Payload
+          cp -R build/device/Build/Products/Release-iphoneos/Mango.app build/Payload/
+          # Signed without an identity. LiveContainer replaces the signature with its own.
+          codesign --force --sign - build/Payload/Mango.app
+          cd build && zip -qry Mango.ipa Payload
+        working-directory: ios
+        shell: bash -eo pipefail {0}
+
+      - name: Keep the .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mango.ipa
+          path: ios/build/Mango.ipa
+          if-no-files-found: error
+
+      - name: Test in the simulator
+        run: |
+          xcodebuild -project Mango.xcodeproj -scheme Mango \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' \
+            -derivedDataPath build/simulator -resultBundlePath build/tests.xcresult test | xcbeautify
+        working-directory: ios
+        shell: bash -eo pipefail {0}
+
+      - name: Take the pictures out of the test results
+        if: always()
+        run: |
+          xcrun xcresulttool export attachments --path build/tests.xcresult --output-path build/pictures || true
+          cp test-server/log build/pictures/server.log || true
+        working-directory: ios
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pictures
+          path: ios/build/pictures/
+          retention-days: 7
+          if-no-files-found: ignore

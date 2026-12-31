@@ -16,3 +16,6 @@ config/
 *.db-wal
 *.log
 .DS_Store
+
+# iPhone app
+ios/
