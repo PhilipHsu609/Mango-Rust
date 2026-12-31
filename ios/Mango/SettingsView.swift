@@ -91,6 +91,20 @@ private struct PasswordView: View {
 
 // MARK: Administration
 
+/// `LabeledContent` leaves buttons and links without a name for VoiceOver.
+private struct ValueRow: View {
+    let name: String
+    let value: String
+
+    var body: some View {
+        HStack {
+            Text(name)
+            Spacer()
+            if !value.isEmpty { Text(value).foregroundStyle(.secondary) }
+        }
+    }
+}
+
 private struct LibraryAdmin: View {
     @Environment(AppModel.self) private var model
     @State private var scan = ""
@@ -101,13 +115,13 @@ private struct LibraryAdmin: View {
 
     var body: some View {
         Section("Library") {
-            Button(action: startScan) { LabeledContent("Scan for new files", value: scan) }.disabled(scanning)
+            Button(action: startScan) { ValueRow(name: "Scan for new files", value: scan) }.disabled(scanning)
             Button {
                 attempt($problem) {
                     try await model.server?.generateThumbnails()
                     generating = true
                 }
-            } label: { LabeledContent("Generate thumbnails", value: thumbnails) }
+            } label: { ValueRow(name: "Generate thumbnails", value: thumbnails) }
                 .disabled(generating)
             NavigationLink("Storage") { StorageView() }
             NavigationLink("Missing items") { MissingView() }
@@ -308,7 +322,7 @@ private struct UsersView: View {
             Section {
                 ForEach(users) { user in
                     NavigationLink { UserView(user: user, saved: load) } label: {
-                        LabeledContent(user.username, value: user.isAdmin ? "Administrator" : "")
+                        ValueRow(name: user.username, value: user.isAdmin ? "Administrator" : "")
                     }
                     .swipeActions { Button("Delete", role: .destructive) { deleting = user } }
                 }
