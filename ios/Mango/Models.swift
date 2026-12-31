@@ -91,6 +91,8 @@ struct StorageReport: Decodable, Sendable {
         let children: [Title]
         /// `nil` when there is nothing to unfold.
         var inner: [Title]? { children.isEmpty ? nil : children }
+        /// This title and all inside it.
+        var count: Int { children.reduce(1) { $0 + $1.count } }
     }
     let totalBytes: Int64
     let complete: Bool

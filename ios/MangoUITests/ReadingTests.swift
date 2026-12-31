@@ -287,7 +287,15 @@ final class ReadingTests: AppTestCase {
         tap("Users")
         tap("New user")
         type("friend", into: app.textFields["new-username"])
-        type("password2", into: app.secureTextFields["new-password"])
+        let password = app.secureTextFields["new-password"]
+        password.tap()
+        // iOS may offer to make one up, over the keyboard.
+        let offer = app.buttons["Fill Strong Password"]
+        if offer.waitForExistence(timeout: 3) {
+            app.buttons["Close"].firstMatch.tap()
+            password.tap()
+        }
+        password.typeText("password2")
         app.buttons["Create user"].tap()
         XCTAssertTrue(button("friend").waitForExistence(timeout: 10))
         shot("45 users")

@@ -182,11 +182,11 @@ private struct StorageView: View {
     @State private var problem: String?
 
     var body: some View {
-        List {
+        ThemedForm {
             if let report {
                 Section {
                     LabeledContent("Total", value: size(report.totalBytes, complete: report.complete))
-                    LabeledContent("Titles", value: report.titles.count.formatted())
+                    LabeledContent("Titles", value: report.titles.reduce(0) { $0 + $1.count }.formatted())
                     LabeledContent("Entries", value: report.titles.reduce(0) { $0 + $1.entryCount }.formatted())
                 } footer: {
                     Text((report.stale ? "From an earlier scan. Scan the library to measure again. " : "") + "Counts readable archives and image folders, not covers or other files.")
@@ -215,9 +215,6 @@ private struct StorageView: View {
                 Text("Nothing has been measured yet. Scan the library first.")
             }
         }
-        .listRowBackground(Color.raised)
-        .scrollContentBackground(.hidden)
-        .background(Color.base)
         .overlay { if !loaded { ProgressView() } }
         .searchable(text: $query, prompt: "Titles")
         .navigationTitle("Storage")
@@ -374,7 +371,8 @@ private struct UserView: View {
                     TextField("Username", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .accessibilityIdentifier("new-username")
                 }
-                SecureField(user == nil ? "Password" : "New password", text: $password).textContentType(.newPassword)
+                // Not marked as a new password: it is someone else's, not for this phone to keep.
+                SecureField(user == nil ? "Password" : "New password", text: $password)
                     .accessibilityIdentifier("new-password")
                 Toggle("Administrator", isOn: $isAdmin)
             } footer: {
