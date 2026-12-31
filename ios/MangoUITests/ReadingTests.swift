@@ -47,6 +47,13 @@ class AppTestCase: XCTestCase {
         if knob.exists { knob.tap() } else { row.tap() }
     }
 
+    /// Drags it down by its title.
+    func closeSheet() {
+        let title = app.navigationBars.allElementsBoundByIndex.last!.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+        title.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.98)))
+        sleep(1)
+    }
+
     var pageNumber: XCUIElement { app.staticTexts["page-number"] }
 
     /// Taps the middle of a page, which shows the controls.
@@ -135,12 +142,13 @@ final class ReadingTests: AppTestCase {
         tap("Page by page")
         toggle("Double pages")
         shot("20 reading settings")
-        app.navigationBars["Reading settings"].swipeDown(velocity: .fast)
+        closeSheet()
         showControlsAgain()
 
         // Upright, pages show one by one.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
+        hideControls()
         turn(right: true)
+        sleep(1)
         showControls()
         XCTAssertEqual(pageNumber.label, "2 / 12")
         shot("21 page by page")
@@ -171,7 +179,7 @@ final class ReadingTests: AppTestCase {
         XCTAssertEqual(pageNumber.label, "4 / 12")
         tap("Reading settings")
         tap("Scroll")
-        app.navigationBars["Reading settings"].swipeDown(velocity: .fast)
+        closeSheet()
         showControlsAgain()
         XCTAssertEqual(pageNumber.label, "4 / 12")
         tap("Entries")
@@ -226,8 +234,7 @@ final class ReadingTests: AppTestCase {
         wait(for: [gone], timeout: 15)
         choose("Mark as read", for: "Vol. 1")
         shot("33 title after deleting")
-        app.navigationBars["Copper Radio"].swipeDown(velocity: .fast)
-        sleep(1)
+        closeSheet()
 
         open(tab: "Search")
         XCTAssertTrue(button("cozy & warm/ish").waitForExistence(timeout: 5))
@@ -246,8 +253,7 @@ final class ReadingTests: AppTestCase {
         choose("Show entries", for: "Blue Kettle")
         choose("Download", for: "Midnight Laundry")
         choose("Mark as unread", for: "Midnight Laundry")
-        app.navigationBars["Blue Kettle"].swipeDown(velocity: .fast)
-        sleep(1)
+        closeSheet()
         open(tab: "Downloads")
         XCTAssertTrue(button("Midnight Laundry").waitForExistence(timeout: 5))
         let done = expectation(for: NSPredicate(format: "count == 0"), evaluatedWith: app.progressIndicators)
@@ -256,17 +262,16 @@ final class ReadingTests: AppTestCase {
 
         open(tab: "Settings")
         tap("Scan for new files")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS ' titles in '")).firstMatch.waitForExistence(timeout: 20)
-            || button(" titles in ").exists)
+        XCTAssertTrue(button(" titles in ").waitForExistence(timeout: 20))
         shot("41 settings")
         tap("Storage")
         XCTAssertTrue(app.staticTexts["Velvet Museum"].waitForExistence(timeout: 5))
         shot("42 storage")
-        app.navigationBars.buttons["Settings"].firstMatch.tap()
+        app.navigationBars.buttons.firstMatch.tap()
         tap("Missing items")
         // The file deleted before is not missing: it was removed on purpose.
         XCTAssertTrue(app.staticTexts["Nothing is missing"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons["Settings"].firstMatch.tap()
+        app.navigationBars.buttons.firstMatch.tap()
 
         tap("Gruvbox")
         tap("Light")

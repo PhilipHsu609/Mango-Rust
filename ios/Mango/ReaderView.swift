@@ -189,12 +189,14 @@ private struct EntryReader: View {
         .onChange(of: settings.gap) { model.view?.gap = settings.gap }
         .sheet(item: $sheet) { sheet in
             NavigationStack {
-                switch sheet {
-                case .entries: entryList
-                case .settings: ThemedForm { ReadingSettings() }.navigationTitle("Reading settings")
+                Group {
+                    switch sheet {
+                    case .entries: entryList
+                    case .settings: ThemedForm { ReadingSettings() }.navigationTitle("Reading settings")
+                    }
                 }
+                .navigationBarTitleDisplayMode(.inline)
             }
-            .navigationBarTitleDisplayMode(.inline)
             .presentationDetents([.medium, .large])
             .environment(\.colorScheme, .dark)
         }
@@ -342,8 +344,10 @@ struct ReadingSettings: View {
             }
             .pickerStyle(.segmented)
             LabeledContent("Space between pages") {
-                Slider(value: $settings.gap, in: 0...50, step: 1).frame(width: 150)
-                Text("\(Int(settings.gap))").monospacedDigit().frame(width: 26, alignment: .trailing)
+                HStack {
+                    Slider(value: $settings.gap, in: 0...50, step: 1).frame(width: 120)
+                    Text("\(Int(settings.gap))").monospacedDigit().frame(width: 26, alignment: .trailing)
+                }
             }
         }
         if settings.arrangement.paged {
