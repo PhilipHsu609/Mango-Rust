@@ -19,6 +19,16 @@ GHCR cleanup runs every Sunday at 03:17 UTC and retains the five newest version-
 
 The **Clean Up GHCR Images** workflow also supports manual runs. Its `dry_run` option defaults to a preview; disable it to apply cleanup.
 
+## iPhone app
+
+`ios/` has an app for iOS 26 with the website's features, plus downloads for reading without a connection. It is not in the App Store: install it with [LiveContainer](https://github.com/LiveContainer/LiveContainer), SideStore or AltStore. Add this source there, then install Mango from it:
+
+```text
+https://github.com/PhilipHsu609/Mango-Rust/releases/latest/download/source.json
+```
+
+The app asks GitHub for a newer version when it is opened, and shows it in its settings. All versions are on the [releases page](https://github.com/PhilipHsu609/Mango-Rust/releases).
+
 ## Features
 
 - Multi-user reading, progress tracking, search, sorting, and tags
