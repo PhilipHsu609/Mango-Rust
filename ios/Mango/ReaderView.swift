@@ -15,7 +15,8 @@ final class ReaderModel {
     init(entry: Entry, app: AppModel) {
         self.entry = entry
         self.app = app
-        progress = ReadingProgress(total: entry.pages, fraction: app.progress[entry.id] ?? 0)
+        let progress = ReadingProgress(total: entry.pages, fraction: app.progress[entry.id] ?? 0)
+        self.progress = progress
         page = progress.start
     }
 
