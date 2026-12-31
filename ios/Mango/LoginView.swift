@@ -49,6 +49,7 @@ struct LoginView: View {
                 try await model.logIn(address: address, username: username, password: password)
             } catch {
                 problem = error.localizedDescription
+                password = ""
             }
             busy = false
         }

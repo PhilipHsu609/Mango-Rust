@@ -31,7 +31,7 @@ final class ReadingTests: XCTestCase {
         type("wrong-password", into: app.secureTextFields["password"])
         app.buttons["log-in"].tap()
         XCTAssertTrue(app.staticTexts["Wrong username or password."].waitForExistence(timeout: 10))
-        type(XCUIKeyboardKey.delete.rawValue + "password1", into: app.secureTextFields["password"])
+        type("password1", into: app.secureTextFields["password"])
         app.buttons["log-in"].tap()
 
         XCTAssertTrue(card("Blue Kettle").waitForExistence(timeout: 15))

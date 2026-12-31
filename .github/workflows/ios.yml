@@ -27,6 +27,10 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # Takes minutes, so it starts while the server is compiled.
+      - name: Start the simulator
+        run: xcrun simctl boot "$(xcrun simctl list devices 'iOS 26.5' -j | jq -r '.devices[][]|select(.name=="iPhone 17 Pro").udid')"
+
       - name: Install tools
         run: brew install --quiet xcodegen libarchive
 
@@ -69,7 +73,8 @@ jobs:
         run: |
           xcodebuild -project Mango.xcodeproj -scheme Mango \
             -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' \
-            -derivedDataPath build/simulator -resultBundlePath build/tests.xcresult test | xcbeautify
+            -derivedDataPath build/simulator -resultBundlePath build/tests.xcresult \
+            -parallel-testing-enabled NO test | xcbeautify
         working-directory: ios
         shell: bash -eo pipefail {0}
 
