@@ -1,6 +1,7 @@
 name: iPhone App
 
 # Tests the app in a simulator against a real server, and builds an unsigned .ipa.
+# On main, a tested build becomes a GitHub release, which the app then offers.
 on:
   push:
     branches: [main]
@@ -27,8 +28,11 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 45
     env:
+      # Counts up with every run, so each release is newer than the one before.
+      VERSION: MARKETING_VERSION=1.0.${{ github.run_number }} CURRENT_PROJECT_VERSION=${{ github.run_number }}
       XCODEBUILD: >-
         xcodebuild -project Mango.xcodeproj -scheme Mango -derivedDataPath build/simulator
+        MARKETING_VERSION=1.0.${{ github.run_number }} CURRENT_PROJECT_VERSION=${{ github.run_number }}
         -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' -parallel-testing-enabled NO
 
     steps:
@@ -44,7 +48,7 @@ jobs:
           xcodegen generate
           xcodebuild -project Mango.xcodeproj -scheme Mango -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build/device \
-            CODE_SIGNING_ALLOWED=NO build | xcbeautify --quiet
+            CODE_SIGNING_ALLOWED=NO $VERSION build | xcbeautify --quiet
           mkdir -p build/Payload
           cp -R build/device/Build/Products/Release-iphoneos/Mango.app build/Payload/
           # Signed without an identity. LiveContainer replaces the signature with its own.
@@ -76,6 +80,8 @@ jobs:
 
       - name: Test in the simulator
         run: |
+          echo '- Shown by the tests' > build/notes.md
+          ./source.sh 99.0.0 https://example.com/Mango.ipa build/Mango.ipa build/notes.md > /tmp/mango-source.json
           eval "$XCODEBUILD -resultBundlePath build/tests.xcresult" \
             -skip-testing:MangoUITests/OfflineTests -skip-testing:MangoUITests/SyncTests test | xcbeautify
         working-directory: ios
@@ -115,3 +121,40 @@ jobs:
           path: ios/build/pictures/
           retention-days: 7
           if-no-files-found: ignore
+
+  release:
+    name: Release
+    needs: app
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Get the .ipa
+        uses: actions/download-artifact@v4
+        with:
+          name: Mango.ipa
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version=1.0.${{ github.run_number }}
+          # Not v…: those tags are versions of the server.
+          tag=ios-$version
+          previous=$(git describe --tags --abbrev=0 --match 'ios-*' 2>/dev/null || true)
+          if [ -n "$previous" ]; then
+            git log --no-merges --format='- %s' "$previous..HEAD" -- ios > notes.md
+          else
+            echo '- First release' > notes.md
+          fi
+          ./ios/source.sh "$version" "https://github.com/$GH_REPO/releases/download/$tag/Mango.ipa" Mango.ipa notes.md > source.json
+          gh release create "$tag" --target "$GITHUB_SHA" --title "iPhone app $version" --notes-file notes.md Mango.ipa source.json

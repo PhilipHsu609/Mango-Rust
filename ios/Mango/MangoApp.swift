@@ -5,6 +5,7 @@ struct MangoApp: App {
     @Environment(\.scenePhase) private var phase
     @State private var model = AppModel()
     @State private var settings = Settings.shared
+    @State private var update = Update()
 
     var body: some Scene {
         WindowGroup {
@@ -12,11 +13,13 @@ struct MangoApp: App {
                 if model.server == nil { LoginView() } else { MainView() }
             }
             .environment(model)
+            .environment(update)
             .tint(Color.accent)
             .foregroundStyle(Color.ink)
             .preferredColorScheme(settings.brightness.scheme)
         }
-        .onChange(of: phase) {
+        .onChange(of: phase, initial: true) {
+            if phase == .active { Task { await update.check() } }
             // Progress read without a connection, and downloads that were cut off.
             if phase == .active, model.offline || model.downloads.problem != nil {
                 Task { await model.loadLibrary() }
@@ -27,6 +30,7 @@ struct MangoApp: App {
 
 struct MainView: View {
     @Environment(AppModel.self) private var model
+    @Environment(Update.self) private var update
 
     var body: some View {
         TabView {
@@ -34,6 +38,7 @@ struct MainView: View {
             Tab("Library", systemImage: "books.vertical") { LibraryView() }
             Tab("Downloads", systemImage: "arrow.down.circle") { DownloadsView() }
             Tab("Settings", systemImage: "gearshape") { SettingsView() }
+                .badge(update.available == nil ? 0 : 1)
             Tab(role: .search) { SearchView() }
         }
         .tabBarMinimizeBehavior(.onScrollDown)

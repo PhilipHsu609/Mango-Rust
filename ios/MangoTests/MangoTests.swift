@@ -105,6 +105,16 @@ final class MangoTests: XCTestCase {
         XCTAssertEqual(Server.escape("旅 & sea/side?+"), "%E6%97%85%20%26%20sea%2Fside%3F%2B")
     }
 
+    /// The file is made by `source.sh`, like in a release.
+    func testANewerVersionIsFoundInTheSource() throws {
+        let source = Data(#"{"name":"Mango","apps":[{"name":"Mango","versions":[{"version":"1.0.12","localizedDescription":"- Faster"}]}]}"#.utf8)
+        XCTAssertEqual(Update.newer(in: source, than: "1.0.9")?.version, "1.0.12", "by number, not by letter")
+        XCTAssertEqual(Update.newer(in: source, than: "1.0.9")?.localizedDescription, "- Faster")
+        XCTAssertNil(Update.newer(in: source, than: "1.0.12"))
+        XCTAssertNil(Update.newer(in: source, than: "1.1.0"))
+        XCTAssertNil(Update.newer(in: Data("<html>".utf8), than: "1.0.9"))
+    }
+
     @MainActor
     func testDownloadsAreFoundAgainAfterARestart() throws {
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)

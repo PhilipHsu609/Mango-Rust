@@ -302,6 +302,22 @@ final class ReadingTests: AppTestCase {
     }
 }
 
+extension ReadingTests {
+    func test5OffersAnUpdate() throws {
+        // Made by the workflow with `source.sh`.
+        app.launchArguments = ["-updateSource", "file:///tmp/mango-source.json"]
+        app.launch()
+        open(tab: "Settings")
+        XCTAssertTrue(app.staticTexts["Version 99.0.0 is available"].waitForExistence(timeout: 10))
+        shot("46 update")
+        app.launchArguments = []
+        app.launch()
+        open(tab: "Settings")
+        XCTAssertTrue(button("Scan for new files").waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Version 99.0.0 is available"].exists)
+    }
+}
+
 /// Runs while the server is stopped, after the tests above.
 final class OfflineTests: AppTestCase {
     func testReadsADownloadWithoutTheServer() {

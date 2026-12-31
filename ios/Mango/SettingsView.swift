@@ -10,6 +10,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             ThemedForm {
+                UpdateNotice()
                 if model.isAdmin { LibraryAdmin() }
                 Section("Colors") {
                     ForEach(Palette.allCases) { palette in
@@ -44,7 +45,7 @@ struct SettingsView: View {
                     Button("Log out other devices") { confirmingDevices = true }
                     Button("Log out") { leaving = true }
                 } header: { Text("Account") } footer: {
-                    Text(model.server?.address.absoluteString ?? "")
+                    Text("\(model.server?.address.absoluteString ?? "")\nApp version \(Update.installed)")
                 }
             }
             .navigationTitle("Settings")
