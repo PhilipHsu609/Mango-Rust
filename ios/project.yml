@@ -1,0 +1,56 @@
+# The Xcode project is generated from this file: `xcodegen generate`.
+name: Mango
+options:
+  bundleIdPrefix: io.github.philiphsu609
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  Mango:
+    type: application
+    platform: iOS
+    sources: [Mango]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.philiphsu609.mango
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: Mango/Info.plist
+      properties:
+        CFBundleDisplayName: Mango
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # Scroll at 120 Hz where the screen can.
+        CADisableMinimumFrameDurationOnPhone: true
+        # The server is the user's own and may only speak HTTP on the home network.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSLocalNetworkUsageDescription: Connects to your Mango server at home.
+  MangoTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [MangoTests]
+    dependencies: [{ target: Mango }]
+  MangoUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [MangoUITests]
+    dependencies: [{ target: Mango }]
+schemes:
+  Mango:
+    build:
+      targets: { Mango: all }
+    test:
+      targets: [MangoTests, MangoUITests]

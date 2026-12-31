@@ -77,6 +77,26 @@ pub async fn continue_reading(
     .into_response()
 }
 
+/// API route: GET /api/library/last_read
+/// When the user last read each entry, as Unix seconds by entry ID.
+#[utoipa::path(get, path = "/api/library/last_read", tag = "library", summary = "Get when entries were last read", responses((status = 200, description = "Times by entry ID")))]
+pub async fn last_read(
+    State(state): State<AppState>,
+    crate::auth::Username(username): crate::auth::Username,
+) -> Json<serde_json::Value> {
+    let lib = state.library.load_full();
+    let mut times = std::collections::HashMap::new();
+    for title in lib.all_titles() {
+        let info = lib.metadata().cached(&title.path).unwrap_or_default();
+        for entry in &title.entries {
+            if let Some(time) = info.get_last_read(&username, &entry.title) {
+                times.insert(entry.id.as_str(), time);
+            }
+        }
+    }
+    Json(serde_json::json!({ "success": true, "last_read": times }))
+}
+
 /// API route: GET /api/library/start_reading
 /// Returns unread titles (0% progress) for the user
 #[utoipa::path(get, path = "/api/library/start_reading", tag = "library", summary = "Get unread titles", responses((status = 200, description = "Titles returned")))]

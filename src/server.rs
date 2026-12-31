@@ -366,6 +366,7 @@ pub async fn run(config: Config) -> Result<()> {
         .route("/opds/book/:title_id", get(opds_title))
         // Tags API routes
         .route("/api/tags", get(tags::list_tags))
+        .route("/api/tag_titles", get(tags::list_tag_titles))
         .route("/api/tags/:tid", get(tags::get_title_tags))
         .route(
             "/api/admin/tags/:tid/:tag",
@@ -376,6 +377,7 @@ pub async fn run(config: Config) -> Result<()> {
             "/api/library/continue_reading",
             get(reading::continue_reading),
         )
+        .route("/api/library/last_read", get(reading::last_read))
         .route("/api/library/start_reading", get(reading::start_reading))
         .route("/api/library/recently_added", get(reading::recently_added))
         // Progress API

@@ -549,6 +549,23 @@ impl Storage {
         Ok(tags)
     }
 
+    /// Every tag with a title in the library, as (tag, title ID), sorted by tag
+    pub async fn list_tagged_titles(&self) -> Result<Vec<(String, String)>> {
+        let rows = sqlx::query(
+            "SELECT tags.tag, tags.id FROM tags \
+             INNER JOIN titles ON tags.id = titles.id \
+             WHERE titles.unavailable = 0 \
+             ORDER BY tags.tag",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|row| (row.get("tag"), row.get("id")))
+            .collect())
+    }
+
     /// Add a tag to a title
     /// Matches original Storage#add_tag
     pub async fn add_tag(&self, title_id: &str, tag: &str) -> Result<()> {

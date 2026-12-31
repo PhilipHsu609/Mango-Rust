@@ -22,6 +22,8 @@ test.describe('Title tags API', () => {
       expect(await added.json()).toEqual({ success: true, error: null });
     }
     expect((await tags()).tags.sort()).toEqual(['first', 'second & third']);
+    const { tags: byTag } = await (await admin.get('/api/tag_titles')).json();
+    expect(byTag).toMatchObject({ first: [id], 'second & third': [id] });
     for (const [tag, left] of [['first', ['second & third']], ['second & third', []]] as const) {
       const deleted = await admin.delete(`/api/admin/tags/${id}/${encodeURIComponent(tag)}`);
       expect(deleted.status()).toBe(200);
