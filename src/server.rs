@@ -33,10 +33,7 @@ use crate::{
         opds::{opds_index, opds_title},
         pages::{
             account::{change_password_api, change_password_page, logout_other_devices},
-            catalog::{
-                library as library_page, list_tags_page, search_entries, view_keyword_page,
-                view_tag_page,
-            },
+            catalog::{library as library_page, list_tags_page, search_entries, view_tag_page},
             home::home,
         },
         reader::{reader, reader_continue},
@@ -291,7 +288,6 @@ pub async fn run(config: Config) -> Result<()> {
         // Tags routes
         .route("/tags", get(list_tags_page))
         .route("/tags/:tag", get(view_tag_page))
-        .route("/keywords/:name", get(view_keyword_page))
         // Admin routes (requires admin access)
         .route("/admin", get(dashboard::admin_dashboard))
         .route("/admin/storage", get(storage::storage_page))

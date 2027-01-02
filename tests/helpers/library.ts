@@ -78,7 +78,7 @@ const pages = (count: number) => Array.from({ length: count }, (_, index) => png
  */
 export async function books(library: string): Promise<void> {
   const book = (title: string, name: string, content: Buffer[]) => writeArchive(path.join(library, title, `${name}.zip`), content);
-  await book('Tall Tales', '[Tall Tales] Long [English] [無修正]', pages(30));
+  await book('Tall Tales', '[Tall Tales] Long [English]', pages(30));
   await book('Tall Tales', '[Tall Tales] Short', pages(3));
   await book('Tall Tales', '[Tall Tales] Wide', pages(10).with(5, png(1600, 1200)));
   await book('Solo Work', 'Only', pages(3));

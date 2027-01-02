@@ -102,20 +102,28 @@ final class ReaderModel {
 struct ReaderView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    private let title: Title?
     private let entries: [Entry]
+    /// Wants the page of the title, after the reader.
+    private let openTitle: (Title) -> Void
     @State private var entry: Entry
     @State private var fromStart: Bool
 
-    init(opening: Opening) {
+    init(opening: Opening, openTitle: @escaping (Title) -> Void) {
+        title = opening.title
+        self.openTitle = openTitle
         entries = (opening.title?.entries ?? [opening.entry]).filter { $0.errMsg == nil }
         _entry = State(initialValue: opening.entry)
         _fromStart = State(initialValue: opening.fromStart)
     }
 
     var body: some View {
-        EntryReader(entry: entry, fromStart: fromStart, app: app, entries: entries) {
+        EntryReader(entry: entry, fromStart: fromStart, app: app, title: title, entries: entries) {
             fromStart = false
             entry = $0
+        } openTitle: {
+            if let title { openTitle(title) }
+            dismiss()
         } close: {
             dismiss()
         }
@@ -127,12 +135,15 @@ struct ReaderView: View {
 }
 
 private struct EntryReader: View {
+    @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var phase
     @State private var model: ReaderModel
     @State private var sheet: Sheet?
     @State private var settings = Settings.shared
+    let title: Title?
     let entries: [Entry]
     let open: (Entry) -> Void
+    let openTitle: () -> Void
     let close: () -> Void
 
     private enum Sheet: Identifiable {
@@ -141,12 +152,14 @@ private struct EntryReader: View {
     }
 
     init(
-        entry: Entry, fromStart: Bool, app: AppModel, entries: [Entry],
-        open: @escaping (Entry) -> Void, close: @escaping () -> Void
+        entry: Entry, fromStart: Bool, app: AppModel, title: Title?, entries: [Entry],
+        open: @escaping (Entry) -> Void, openTitle: @escaping () -> Void, close: @escaping () -> Void
     ) {
         _model = State(initialValue: ReaderModel(entry: entry, fromStart: fromStart, app: app))
+        self.title = title
         self.entries = entries
         self.open = open
+        self.openTitle = openTitle
         self.close = close
     }
 
@@ -213,7 +226,7 @@ private struct EntryReader: View {
                         .accessibilityIdentifier("page-number")
                 }
                 Spacer(minLength: 0)
-                if entries.count > 1 { control("Entries", "list.bullet") { sheet = .entries } }
+                control("Entries", "list.bullet") { sheet = .entries }
                 control("Reading settings", "slider.horizontal.3") { sheet = .settings }
             }
             if model.entry.pages > 1 {
@@ -262,21 +275,25 @@ private struct EntryReader: View {
                     sheet = nil
                     if entry.id != model.entry.id { open(entry) }
                 } label: {
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(entry.name)
-                            Text(entry.detail).font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 12) {
+                        Cover(entry: entry).frame(width: 44).clipShape(.rect(cornerRadius: 4))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.name).lineLimit(2)
+                            Text(entry.id == model.entry.id ? "Reading now" : app.status(of: entry))
+                                .font(.subheadline).foregroundStyle(.secondary)
                         }
-                        Spacer()
-                        if entry.id == model.entry.id { Image(systemName: "book").foregroundStyle(Color.accent) }
                     }
                 }
                 .foregroundStyle(Color.ink)
-                .listRowBackground(Color.raised)
+                .listRowBackground(entry.id == model.entry.id ? Color.surface : Color.base)
+                .listRowSeparator(.hidden)
             }
             .scrollContentBackground(.hidden)
             .background(Color.base)
-            .navigationTitle("Entries")
+            .listStyle(.plain)
+            .navigationTitle(title?.displayName ?? model.entry.titleTitle)
+            .navigationSubtitle(counted(entries.count, "entry", "entries"))
+            .toolbar { if title != nil { Button("Open page", action: openTitle) } }
             .onAppear { reader.scrollTo(model.entry.id, anchor: .center) }
         }
     }

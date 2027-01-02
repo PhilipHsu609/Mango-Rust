@@ -17,6 +17,8 @@ final class Browsing {
     let title: Title.ID?
     var opening: Opening?
     var sheet: Title?
+    /// Shown once the reader has closed.
+    var next: Title?
     var editing: Editing?
     var tagging: Title?
     var deleting: (entry: Entry, preview: DeletePreview)?
@@ -53,8 +55,15 @@ private struct BrowsingScreen: ViewModifier {
         content
             .environment(browsing)
             .environment(\.cardSpace, space)
-            .fullScreenCover(item: $browsing.opening) { opening in
-                ReaderView(opening: opening).navigationTransition(.zoom(sourceID: opening.source, in: space))
+            .fullScreenCover(item: $browsing.opening) {
+                if let next = browsing.next { browsing.sheet = next }
+                browsing.next = nil
+            } content: { opening in
+                ReaderView(opening: opening) { title in
+                    // Closing is enough where the title is on the screen already.
+                    if browsing.title != title.id { browsing.next = title }
+                }
+                .navigationTransition(.zoom(sourceID: opening.source, in: space))
             }
             .sheet(item: $browsing.sheet) { title in
                 TitleSheet(title: title)

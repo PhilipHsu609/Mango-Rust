@@ -44,14 +44,6 @@ struct Entry: Codable, Identifiable, Hashable, Sendable {
     let errMsg: String?
 
     var name: String { workName(displayName) }
-
-    /// Words in file names that work like tags of the entry. The website has the same ones.
-    static let keywords = ["無修正", "カラー化", "DL版"]
-    /// The line under the name.
-    var detail: String {
-        let keywords = Self.keywords.filter(title.contains)
-        return keywords.isEmpty ? counted(pages, "page", "pages") : keywords.joined(separator: " · ")
-    }
 }
 
 /// One card in "Recently added": an entry, or a title that got several.

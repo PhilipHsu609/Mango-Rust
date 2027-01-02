@@ -175,6 +175,14 @@ final class AppModel {
         Int(((progress[id] ?? 0) * Double(entriesByID[id]?.pages ?? 0)).rounded())
     }
 
+    /// As in the lists of the website.
+    func status(of entry: Entry) -> String {
+        let page = page(of: entry.id)
+        if entry.errMsg != nil { return "Cannot be read" }
+        if page > 0 && page >= entry.pages { return "Read" }
+        return page > 0 ? "Page \(page) of \(entry.pages)" : counted(entry.pages, "page", "pages")
+    }
+
     private func overlay(_ id: Entry.ID, page: Int) {
         guard let pages = entriesByID[id]?.pages, pages > 0 else { return }
         progress[id] = min(Double(page) / Double(pages), 1)

@@ -224,7 +224,6 @@ mod tests {
                 title_id: String::new(),
                 title_name: String::new(),
                 name: index.to_string(),
-                keywords: Vec::new(),
                 path: String::new(),
                 pages: 10,
                 progress: if finished { 10 } else { 0 },

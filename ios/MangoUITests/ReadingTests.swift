@@ -5,9 +5,12 @@ import XCTest
 /// runs the classes at the same time, each with a server and simulator of its own.
 class AppTestCase: XCTestCase {
     let app = XCUIApplication()
+    /// Otherwise the notice about the latest release moves everything in the settings.
+    static let noUpdate = ["-updateSource", "file:///tmp/no-update.json"]
 
     override func setUp() {
         continueAfterFailure = false
+        app.launchArguments = Self.noUpdate
         XCUIDevice.shared.orientation = .portrait
     }
 
@@ -214,7 +217,8 @@ final class ReadingTests: AppTestCase {
         showControlsAgain()
         XCTAssertEqual(pageNumber.label, "4 / 12")
         tap("Entries")
-        XCTAssertTrue(app.navigationBars["Entries"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Blue Kettle"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Reading now"].exists)
         shot("23 entries")
         app.collectionViews.buttons.matching(NSPredicate(format: "label CONTAINS 'Midnight Laundry'")).firstMatch.tap()
         waitForPage(1)
@@ -227,7 +231,18 @@ final class ReadingTests: AppTestCase {
         sleep(2)
         showControls()
         XCTAssertEqual(pageNumber.label, "4 / 12")
+        // From Home, the page of the title opens after the reader.
         tap("Close")
+        closeSheet()
+        open(tab: "Home")
+        tap("Letters Never Sent")
+        sleep(2)
+        showControls()
+        tap("Entries")
+        tap("Open page")
+        XCTAssertTrue(app.navigationBars["Blue Kettle"].waitForExistence(timeout: 10))
+        XCTAssertTrue(button("12 pages").waitForExistence(timeout: 5))
+        shot("24 title after the reader")
     }
 
     /// After a sheet, the controls are still there or can be shown.
@@ -291,16 +306,11 @@ final class EditingTests: AppTestCase {
         button("cozy & warm/ish").tap()
         XCTAssertTrue(button("Tanuki Post").waitForExistence(timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()
-        tap("無修正")
-        XCTAssertTrue(button("Midnight Laundry").waitForExistence(timeout: 5))
-        shot("35 keyword")
-        app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(button("カラー化").waitForExistence(timeout: 5))
         type("laundry", into: app.textFields["search"])
         XCTAssertTrue(button("Midnight Laundry").waitForExistence(timeout: 5))
         shot("36 found")
         tap("Clear search")
-        XCTAssertTrue(button("カラー化").waitForExistence(timeout: 5))
+        XCTAssertTrue(button("cozy & warm/ish").waitForExistence(timeout: 5))
         XCTAssertFalse(app.keyboards.firstMatch.waitForExistence(timeout: 2))
         shot("37 search closed")
     }
@@ -312,7 +322,7 @@ final class EditingTests: AppTestCase {
         open(tab: "Settings")
         XCTAssertTrue(app.staticTexts["Version 99.0.0 is available"].waitForExistence(timeout: 10))
         shot("46 update")
-        app.launchArguments = []
+        app.launchArguments = Self.noUpdate
         start()
         open(tab: "Settings")
         XCTAssertTrue(button("Scan for new files").waitForExistence(timeout: 10))
