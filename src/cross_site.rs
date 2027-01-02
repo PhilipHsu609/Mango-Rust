@@ -28,9 +28,9 @@ pub async fn mango_cors(
         return next.run(request).await;
     }
     let path = request.uri().path();
-    // Deleting library files is not part of Mango's API. Without CORS headers,
+    // Deleting and moving library files is not part of Mango's API. Without CORS headers,
     // browsers refuse cross-site DELETE preflights in every auth mode.
-    if path.starts_with("/api/admin/entry-delete/") {
+    if path.starts_with("/api/admin/entry-delete/") || path.starts_with("/api/admin/move/") {
         return next.run(request).await;
     }
     let preflight = request.method() == Method::OPTIONS && preflight_path(path);

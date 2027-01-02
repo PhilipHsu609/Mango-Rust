@@ -40,6 +40,7 @@
     <button type="button" data-select="done" class="btn btn-ghost px-3">Done</button>
     <span id="select-count" role="status" class="order-first w-full text-center text-sm">0 selected</span>
     <button type="button" data-select="all" class="btn btn-ghost px-3">All</button>
+    {% if nav.is_admin %}<button type="button" data-select="move" class="btn px-3">Move…</button>{% endif %}
     <button type="button" data-select="unread" class="btn px-3">Unread</button>
     <button type="button" data-select="read" class="btn btn-primary px-3">Read</button>
   </div>

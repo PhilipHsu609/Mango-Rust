@@ -59,6 +59,7 @@ crc32fast = "1.4"  # CRC32 for directory signatures
 humansize = "2.1.3"
 sha1 = "0.10"  # SHA1 for contents signatures
 percent-encoding = "2.3.2"
+unicode-normalization = "0.1"  # Compares full and half width names
 ipnet = "2"  # Address ranges of trusted proxies
 
 [dev-dependencies]

@@ -93,6 +93,8 @@ All endpoints except `/api/login` require authentication. After logging in, the 
         crate::routes::admin::maintenance::delete_missing_entry,
         crate::routes::admin::entries::delete_preview,
         crate::routes::admin::entries::delete_entry,
+        crate::routes::admin::entries::move_suggestions,
+        crate::routes::admin::entries::move_entries,
         crate::routes::admin::users::get_users,
         crate::routes::admin::users::create_user,
         crate::routes::admin::users::update_user,
@@ -111,7 +113,12 @@ All endpoints except `/api/login` require authentication. After logging in, the 
         crate::library::storage::StorageReport,
         crate::library::storage::StorageTitle,
         crate::library::storage::StorageIssue,
-        crate::library::entry_delete::DeletePreview
+        crate::library::entry_delete::DeletePreview,
+        crate::library::entry_move::KeptEntry,
+        crate::routes::admin::entries::MoveSuggestions,
+        crate::routes::admin::entries::MoveDestination,
+        crate::routes::admin::entries::MoveBody,
+        crate::routes::admin::entries::MoveResult
     ))
 )]
 pub struct ApiDoc;

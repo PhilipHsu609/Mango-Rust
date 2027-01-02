@@ -20,6 +20,7 @@
   <li><a href="{{ crate::base_url() }}api/download/{{ entry.title_id }}/{{ entry.id }}" download class="py-3">Download</a></li>
   {% if is_admin %}
   <li><button type="button" data-show="edit" class="py-3">Name and cover</button></li>
+  <li><button type="button" data-options="{{ crate::base_url() }}book/{{ entry.title_id }}/move?entries={{ entry.id }}" class="py-3">Move to…</button></li>
   <li><button type="button" data-delete="{{ crate::base_url() }}api/admin/entry-delete/{{ entry.title_id }}/{{ entry.id }}" class="py-3 text-error">Delete file…</button></li>
   {% endif %}
 </ul>

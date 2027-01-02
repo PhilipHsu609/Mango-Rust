@@ -8,7 +8,12 @@ use serde::{Deserialize, Serialize};
 use tower_http::services::ServeFile;
 
 use super::{api_failure, success_response};
-use crate::{auth::AdminOnly, error::Result, library::media, AppState};
+use crate::{
+    auth::AdminOnly,
+    error::Result,
+    library::{media, Entry, Library, Title},
+    AppState,
+};
 
 fn page_index(page: i32) -> Option<usize> {
     usize::try_from(page.checked_sub(1)?).ok()
@@ -40,19 +45,9 @@ pub async fn get_page(
         }
     };
     let lib = state.library.load();
-    let Some(title) = lib.get_title(&title_id) else {
-        return Ok((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Title ID `{title_id}` not found"),
-        )
-            .into_response());
-    };
-    let Some(entry) = title.entries.iter().find(|entry| entry.id == entry_id) else {
-        return Ok((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Entry ID `{entry_id}` of `{}` not found", title.title),
-        )
-            .into_response());
+    let (title, entry) = match find_entry(&lib, &title_id, &entry_id) {
+        Ok(found) => found,
+        Err(message) => return Ok((StatusCode::INTERNAL_SERVER_ERROR, message).into_response()),
     };
 
     let Some(page_idx) = page_index(page) else {
@@ -95,6 +90,21 @@ pub async fn get_page(
     Ok(image_response(image_data, mime_type, previous_etag, cache_control).into_response())
 }
 
+/// An entry by its own ID. A reader or download that was started before the entry was
+/// moved still names its old title, which only matters for the message when it is gone.
+fn find_entry<'a>(
+    library: &'a Library,
+    title_id: &str,
+    entry_id: &str,
+) -> std::result::Result<(&'a Title, &'a Entry), String> {
+    library
+        .find_entry(entry_id)
+        .ok_or_else(|| match library.get_title(title_id) {
+            Some(title) => format!("Entry ID `{entry_id}` of `{}` not found", title.title),
+            None => format!("Title ID `{title_id}` not found"),
+        })
+}
+
 /// GET /api/cover/:tid/:eid - Get manga entry cover/thumbnail
 #[utoipa::path(get, path = "/api/cover/{tid}/{eid}", tag = "reader", summary = "Get an entry cover", params(("tid" = String, Path, description = "Title ID"), ("eid" = String, Path, description = "Entry ID")), responses((status = 200, description = "Cover returned")))]
 pub async fn get_cover(
@@ -103,19 +113,9 @@ pub async fn get_cover(
     headers: axum::http::HeaderMap,
 ) -> Result<axum::response::Response> {
     let lib = state.library.load();
-    let Some(title) = lib.get_title(&title_id) else {
-        return Ok((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Title ID `{title_id}` not found"),
-        )
-            .into_response());
-    };
-    let Some(entry) = title.entries.iter().find(|entry| entry.id == entry_id) else {
-        return Ok((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Entry ID `{entry_id}` of `{}` not found", title.title),
-        )
-            .into_response());
+    let (_, entry) = match find_entry(&lib, &title_id, &entry_id) {
+        Ok(found) => found,
+        Err(message) => return Ok((StatusCode::INTERNAL_SERVER_ERROR, message).into_response()),
     };
     let db = state.storage.pool();
     let thumbnail = match media::get_thumbnail(&entry_id, db).await {
@@ -358,15 +358,9 @@ pub async fn get_dimensions(
 ) -> Result<impl IntoResponse> {
     let lib = state.library.load();
 
-    let Some(title) = lib.get_title(&title_id) else {
-        return Ok(api_failure(format!("Title ID `{title_id}` not found")).into_response());
-    };
-    let Some(entry) = title.entries.iter().find(|entry| entry.id == entry_id) else {
-        return Ok(api_failure(format!(
-            "Entry ID `{entry_id}` of `{}` not found",
-            title.title
-        ))
-        .into_response());
+    let (_, entry) = match find_entry(&lib, &title_id, &entry_id) {
+        Ok(found) => found,
+        Err(message) => return Ok(api_failure(message).into_response()),
     };
     let entry_pages = entry.pages;
     let is_directory = entry.path.is_dir();

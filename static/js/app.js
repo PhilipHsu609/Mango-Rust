@@ -257,6 +257,25 @@ const send = async (method, url, body) => {
 			}
 		};
 
+		const askMove = (target, name, isNew) => {
+			show('confirm');
+			options.querySelector('[data-move-to]').textContent = name;
+			options.querySelector('[data-move-new]').hidden = !isNew;
+			const button = options.querySelector('[data-move]');
+			button.dataset.target = JSON.stringify(target);
+			button.focus();
+		};
+		const move = async button => {
+			const body = { entries: JSON.parse(button.dataset.moveEntries), ...JSON.parse(button.dataset.target) };
+			const result = await send('POST', button.dataset.move, new Blob([JSON.stringify(body)], { type: 'application/json' }));
+			const problems = [...result.kept.map(({ name, reason }) => `${name}: ${reason}`), ...result.warnings];
+			if (!result.moved) throw new Error(`Nothing was moved. ${problems.join('\n')}`);
+			if (problems.length) window.alert(problems.join('\n'));
+			if (result.removes_title && document.querySelector('[data-title-page]')) {
+				location.replace(result.title_id ? `${BASE}book/${result.title_id}` : `${BASE}library`);
+			} else location.reload();
+		};
+
 		document.addEventListener('click', event => {
 			const button = event.target.closest('button, a');
 			if (!button) return;
@@ -283,6 +302,10 @@ const send = async (method, url, body) => {
 				});
 			} else if ('deleteConfirm' in dataset) {
 				attempt(button, () => confirmDelete(button));
+			} else if (dataset.moveTitle) {
+				askMove({ title: dataset.moveTitle }, dataset.moveName, false);
+			} else if (dataset.move) {
+				attempt(button, () => move(button));
 			} else if (dataset.removeTag) {
 				attempt(button, async () => {
 					await send('DELETE', options.querySelector('[data-tags]').dataset.tags + encodeURIComponent(dataset.removeTag));
@@ -296,6 +319,12 @@ const send = async (method, url, body) => {
 			if (form.method === 'dialog') return;
 			event.preventDefault();
 			const { submitter } = event;
+			if ('moveFolder' in form.dataset) {
+				const name = form.elements.folder.value.trim();
+				const known = [...$('all-folders').options].some(folder => folder.value === name);
+				askMove({ new_folder: name }, name, !known);
+				return;
+			}
 			if ('addTag' in form.dataset) {
 				attempt(submitter, async () => {
 					const tag = form.elements.tag.value.trim();
@@ -408,6 +437,10 @@ const send = async (method, url, body) => {
 				const ids = selected().map(entry => entry.dataset.entry);
 				if (!ids.length) return;
 				const title = document.querySelector('[data-title-page]').dataset.titlePage;
+				if (action === 'move') {
+					openWith(options, `${BASE}book/${title}/move?entries=${ids}`).catch(() => location.reload());
+					return;
+				}
 				try {
 					const response = await fetch(`${BASE}api/bulk_progress/${action}/${title}`, {
 						method: 'PUT',

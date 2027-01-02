@@ -1,6 +1,7 @@
 pub mod cache;
 pub mod entry;
 pub mod entry_delete;
+pub mod entry_move;
 pub mod media;
 pub mod metadata;
 pub mod ordering;

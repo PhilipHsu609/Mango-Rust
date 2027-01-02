@@ -153,6 +153,20 @@ impl Library {
             .find(|entry| entry.id == entry_id)
     }
 
+    /// Find an entry by its ID alone, with the title it is in now.
+    pub fn find_entry(&self, entry_id: &str) -> Option<(&Title, &Entry)> {
+        fn find<'a>(title: &'a Title, id: &str) -> Option<(&'a Title, &'a Entry)> {
+            let entry = title.entries.iter().find(|entry| entry.id == id);
+            entry.map(|entry| (title, entry)).or_else(|| {
+                title
+                    .nested_titles
+                    .iter()
+                    .find_map(|nested| find(nested, id))
+            })
+        }
+        self.titles.values().find_map(|title| find(title, entry_id))
+    }
+
     /// Get library root path
     pub fn path(&self) -> &Path {
         &self.path

@@ -21,6 +21,7 @@ final class Browsing {
     var next: Title?
     var editing: Editing?
     var tagging: Title?
+    var moving: Moving?
     var deleting: (entry: Entry, preview: DeletePreview)?
     var problem: String?
 
@@ -70,6 +71,7 @@ private struct BrowsingScreen: ViewModifier {
             }
             .sheet(item: $browsing.editing) { EditView(target: $0) }
             .sheet(item: $browsing.tagging) { TagEditor(title: $0) }
+            .sheet(item: $browsing.moving) { MoveView(moving: $0) }
             .alert(
                 "Delete this file?", isPresented: Binding { browsing.deleting != nil } set: { if !$0 { browsing.deleting = nil } },
                 presenting: browsing.deleting
@@ -157,6 +159,9 @@ struct EntryButton: View {
         if model.isAdmin {
             Section {
                 Button("Name and cover", systemImage: "pencil") { browsing.editing = Editing(entry) }
+                if let parent {
+                    Button("Move to…", systemImage: "folder") { browsing.moving = Moving(title: parent, entries: [entry]) }
+                }
                 Button("Delete file…", systemImage: "trash", role: .destructive) {
                     attempt(Bindable(browsing).problem) {
                         guard let server = model.server else { return }
@@ -217,6 +222,9 @@ struct TitleActions: View {
             Section {
                 Button("Edit tags", systemImage: "tag") { browsing.tagging = title }
                 Button("Name and cover", systemImage: "pencil") { browsing.editing = Editing(title) }
+                if !title.entries.isEmpty {
+                    Button("Move all entries to…", systemImage: "folder") { browsing.moving = Moving(title: title, entries: nil) }
+                }
             }
         }
     }

@@ -7,6 +7,7 @@
   {% if is_admin %}
   <li><button type="button" data-show="tags" class="py-3">Edit tags</button></li>
   <li><button type="button" data-show="edit" class="py-3">Name and cover</button></li>
+  {% if has_entries %}<li><button type="button" data-options="{{ crate::base_url() }}book/{{ edit.title_id }}/move" class="py-3">Move all entries to…</button></li>{% endif %}
   {% endif %}
 </ul>
 {% if is_admin %}

@@ -446,6 +446,26 @@ impl Storage {
         Ok(result.rows_affected())
     }
 
+    /// Record that an entry's file is now at `path`, relative to the library. A missing
+    /// entry recorded there gives way, as its file would be another one.
+    pub async fn move_entry(&self, id: &str, path: &str) -> Result<()> {
+        let mut tx = self.pool.begin().await?;
+        for query in [
+            "DELETE FROM dimensions WHERE entry_id IN \
+             (SELECT id FROM ids WHERE path = ? AND unavailable = 1)",
+            "DELETE FROM ids WHERE path = ? AND unavailable = 1",
+        ] {
+            sqlx::query(query).bind(path).execute(&mut *tx).await?;
+        }
+        sqlx::query("UPDATE ids SET path = ? WHERE id = ?")
+            .bind(path)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Delete a specific unavailable title record.
     pub async fn delete_missing_title(&self, id: &str) -> Result<()> {
         let result = sqlx::query("DELETE FROM titles WHERE id = ? AND unavailable = 1")

@@ -28,7 +28,7 @@ use crate::{
     routes::{
         admin::{cache, dashboard, entries, maintenance, storage, users},
         api::{catalog, media, metadata, reading, tags},
-        book::{entry_options, get_book, title_options, title_sheet},
+        book::{entry_options, get_book, move_sheet, title_options, title_sheet},
         login::{api_login, get_login, logout, post_login},
         opds::{opds_index, opds_title},
         pages::{
@@ -283,6 +283,7 @@ pub async fn run(config: Config) -> Result<()> {
         .route("/book/:id/sheet", get(title_sheet))
         .route("/book/:id/options", get(title_options))
         .route("/book/:id/:eid/options", get(entry_options))
+        .route("/book/:id/move", get(move_sheet))
         .route("/change-password", get(change_password_page))
         .route("/logout", get(logout))
         // Tags routes
@@ -335,6 +336,10 @@ pub async fn run(config: Config) -> Result<()> {
         .route(
             "/api/admin/entry-delete/:tid/:eid",
             get(entries::delete_preview).delete(entries::delete_entry),
+        )
+        .route(
+            "/api/admin/move/:tid",
+            get(entries::move_suggestions).post(entries::move_entries),
         )
         .route(
             "/api/admin/users",

@@ -1467,6 +1467,7 @@ dependencies = [
  "tower-sessions-sqlx-store",
  "tracing",
  "tracing-subscriber",
+ "unicode-normalization",
  "utoipa",
  "uuid",
 ]
