@@ -48,7 +48,7 @@ struct TitleView: View {
             }
             .padding(.vertical, 8)
         }
-        .background(Color.base)
+        .themedBackground()
         .navigationTitle(title.displayName)
         .navigationSubtitle(summary)
         .navigationBarTitleDisplayMode(.inline)
@@ -171,7 +171,7 @@ struct TagView: View {
             }
             .padding(.vertical, 8)
         }
-        .background(Color.base)
+        .themedBackground()
         .navigationTitle(tag)
         .navigationSubtitle(counted(titles.count, "title", "titles"))
         .browsing()
@@ -197,7 +197,7 @@ private struct KeywordView: View {
             }
             .padding(.vertical, 8)
         }
-        .background(Color.base)
+        .themedBackground()
         .navigationTitle(keyword)
         .navigationSubtitle(counted(entries.count, "entry", "entries"))
         .browsing()
@@ -247,7 +247,7 @@ struct SearchView: View {
                     }
                 }
             }
-            .background(Color.base)
+            .themedBackground()
             .overlay {
                 if !query.isEmpty && found.isEmpty && found.query == query { ContentUnavailableView.search(text: query) }
             }
@@ -368,7 +368,7 @@ struct DownloadsView: View {
                 }
                 .padding(.vertical, 8)
             }
-            .background(Color.base)
+            .themedBackground()
             .overlay {
                 if downloads.books.isEmpty {
                     ContentUnavailableView("No downloads", systemImage: "arrow.down.circle", description: Text("Hold a book and choose Download to read it without a connection."))

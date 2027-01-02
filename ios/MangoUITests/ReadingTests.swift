@@ -325,11 +325,11 @@ final class ReadingTests: AppTestCase {
         XCTAssertTrue(button("friend").waitForExistence(timeout: 10))
         shot("45 users")
 
-        // In the chosen colors, also while typing.
+        // In the chosen colors, also without anything to show.
         open(tab: "Search")
-        app.textFields["search"].tap()
+        type("nothing like this", into: app.textFields["search"])
         sleep(1)
-        shot("47 search in the theme")
+        shot("47 nothing found, in the theme")
     }
 }
 

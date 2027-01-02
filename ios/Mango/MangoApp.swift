@@ -70,6 +70,11 @@ struct ConnectionNotice: View {
 }
 
 extension View {
+    /// For scroll views. An empty one has no width, and its background then has none either.
+    func themedBackground() -> some View {
+        frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.base)
+    }
+
     /// Shows why something failed.
     func alert(for problem: Binding<String?>) -> some View {
         alert("That did not work", isPresented: Binding { problem.wrappedValue != nil } set: { if !$0 { problem.wrappedValue = nil } }) {
