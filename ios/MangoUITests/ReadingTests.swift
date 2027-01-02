@@ -5,9 +5,12 @@ import XCTest
 /// runs the classes at the same time, each with a server and simulator of its own.
 class AppTestCase: XCTestCase {
     let app = XCUIApplication()
+    /// Otherwise the notice about the latest release moves everything in the settings.
+    static let noUpdate = ["-updateSource", "file:///tmp/no-update.json"]
 
     override func setUp() {
         continueAfterFailure = false
+        app.launchArguments = Self.noUpdate
         XCUIDevice.shared.orientation = .portrait
     }
 
@@ -319,7 +322,7 @@ final class EditingTests: AppTestCase {
         open(tab: "Settings")
         XCTAssertTrue(app.staticTexts["Version 99.0.0 is available"].waitForExistence(timeout: 10))
         shot("46 update")
-        app.launchArguments = []
+        app.launchArguments = Self.noUpdate
         start()
         open(tab: "Settings")
         XCTAssertTrue(button("Scan for new files").waitForExistence(timeout: 10))
