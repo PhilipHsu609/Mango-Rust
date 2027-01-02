@@ -3,7 +3,7 @@ import { book, entryByName } from './catalog';
 
 export type BookName = 'Long' | 'Short' | 'Wide';
 const FILES: Record<BookName, string> = {
-  Long: '[Tall Tales] Long [English]',
+  Long: '[Tall Tales] Long [English] [無修正]',
   Short: '[Tall Tales] Short',
   Wide: '[Tall Tales] Wide',
 };

@@ -35,7 +35,7 @@ struct HomeView: View {
                     }
                 }
             }
-            .background(Color.base)
+            .themedBackground()
             .overlay {
                 if model.titles.isEmpty {
                     if model.loading {
@@ -84,7 +84,7 @@ struct LibraryView: View {
                 ConnectionNotice()
                 CardGrid { ForEach(model.titles) { TitleButton(title: $0) } }
             }
-            .background(Color.base)
+            .themedBackground()
             .overlay { if model.titles.isEmpty && model.loading { ProgressView() } }
             .navigationTitle("Library")
             .refreshable { await model.loadLibrary() }

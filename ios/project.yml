@@ -54,3 +54,5 @@ schemes:
       targets: { Mango: all }
     test:
       targets: [MangoTests, MangoUITests]
+      # Recording videos is too much for the Macs of GitHub.
+      preferredScreenCaptureFormat: screenshots

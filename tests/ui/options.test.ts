@@ -36,20 +36,16 @@ test.describe('Options', () => {
     expect(title.entries).toHaveLength(3);
   });
 
-  test('renames a book and goes back to the file name', async ({ page, title }) => {
-    const names = page.locator('#contents .card-name');
-    await expect(names).toHaveCount(title.entries.length);
+  test('shows the file name to copy from, and changes the name used for sorting', async ({ page, title }) => {
     let sheet = await options(page, 'Options for One');
-    await sheet.getByRole('button', { name: 'Edit name or cover' }).click();
-    await sheet.getByLabel('Name', { exact: true }).fill('A "new" <name>');
+    await sheet.getByRole('button', { name: 'Name and cover' }).click();
+    const fileName = sheet.locator('[data-file-name]');
+    await expect(fileName).toHaveText(title.entries.find(entry => entry.title.includes('One'))!.title);
+    await fileName.selectText();
+    expect(await page.evaluate(() => getSelection()!.toString().trim())).toBe(await fileName.textContent());
+    await sheet.getByLabel('Name used for sorting').fill('zzz');
     await sheet.getByRole('button', { name: 'Save changes' }).click();
-    await expect(names.filter({ hasText: 'A "new" <name>' })).toBeVisible();
-
-    sheet = await options(page, 'Options for A "new"');
-    await sheet.getByRole('button', { name: 'Edit name or cover' }).click();
-    await sheet.getByLabel('Name', { exact: true }).fill('');
-    await sheet.getByRole('button', { name: 'Save changes' }).click();
-    await expect(names.filter({ hasText: 'One' })).toBeVisible();
+    await expect(page.locator('#contents .card-name').last()).toHaveText('One');
   });
 
   test('adds and removes a tag with special characters', async ({ page, title }) => {

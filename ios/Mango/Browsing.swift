@@ -68,7 +68,7 @@ private struct BrowsingScreen: ViewModifier {
                 Button("Delete file", role: .destructive) { delete(item.entry, item.preview) }
                 Button("Keep", role: .cancel) {}
             } message: { item in
-                Text("“\(item.entry.name.name)” (\(item.preview.sizeLabel)) is deleted from the server for good. Reading progress of all users is lost."
+                Text("“\(item.entry.name)” (\(item.preview.sizeLabel)) is deleted from the server for good. Reading progress of all users is lost."
                     + (item.preview.removesTitle ? " It is the last entry, so the title disappears too." : ""))
             }
             .alert(for: $browsing.problem)
@@ -147,7 +147,7 @@ struct EntryButton: View {
         }
         if model.isAdmin {
             Section {
-                Button("Edit name or cover", systemImage: "pencil") { browsing.editing = Editing(entry) }
+                Button("Name and cover", systemImage: "pencil") { browsing.editing = Editing(entry) }
                 Button("Delete file…", systemImage: "trash", role: .destructive) {
                     attempt(Bindable(browsing).problem) {
                         guard let server = model.server else { return }
@@ -207,7 +207,7 @@ struct TitleActions: View {
         if model.isAdmin {
             Section {
                 Button("Edit tags", systemImage: "tag") { browsing.tagging = title }
-                Button("Edit name or cover", systemImage: "pencil") { browsing.editing = Editing(title) }
+                Button("Name and cover", systemImage: "pencil") { browsing.editing = Editing(title) }
             }
         }
     }
@@ -252,7 +252,7 @@ struct EntryCard: View {
 
     var body: some View {
         Card(
-            cover: Cover(entry: entry), name: entry.name.name,
+            cover: Cover(entry: entry), name: entry.name,
             detail: entry.errMsg == nil ? detail : "Cannot be read",
             progress: model.progress[entry.id] ?? 0, downloaded: model.downloads.contains(entry.id)
         )

@@ -5,9 +5,8 @@ import SwiftUI
 struct Editing: Identifiable {
     let title: Title.ID
     let entry: Entry.ID?
-    /// Used when no other name is given.
+    /// Of the file or folder, which sorts it when there is no other name for that.
     let fileName: String
-    let name: String
     let sortName: String
     let cover: Cover
     var id: String { entry ?? title }
@@ -16,7 +15,6 @@ struct Editing: Identifiable {
         self.title = title.id
         entry = nil
         fileName = title.title
-        name = title.displayName == fileName ? "" : title.displayName
         sortName = title.sortTitle == fileName ? "" : title.sortTitle
         cover = Cover(title: title)
     }
@@ -25,7 +23,6 @@ struct Editing: Identifiable {
         title = entry.titleId
         self.entry = entry.id
         fileName = entry.title
-        name = entry.displayName == fileName ? "" : entry.displayName
         sortName = entry.sortTitle == fileName ? "" : entry.sortTitle
         cover = Cover(entry: entry)
     }
@@ -35,7 +32,6 @@ struct EditView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let target: Editing
-    @State private var name: String
     @State private var sortName: String
     @State private var picked: PhotosPickerItem?
     @State private var cover: UIImage?
@@ -44,7 +40,6 @@ struct EditView: View {
 
     init(target: Editing) {
         self.target = target
-        _name = State(initialValue: target.name)
         _sortName = State(initialValue: target.sortName)
     }
 
@@ -52,8 +47,12 @@ struct EditView: View {
         NavigationStack {
             ThemedForm {
                 Section {
-                    TextField(target.fileName, text: $name, axis: .vertical).accessibilityIdentifier("name")
-                } header: { Text("Name") } footer: { Text("Leave empty to use the file name.") }
+                    SelectableText(text: target.fileName)
+                } header: {
+                    Text(target.entry == nil ? "Folder name" : "File name")
+                } footer: {
+                    Text("Hold the name to select and copy a part of it.")
+                }
                 Section("Name used for sorting") {
                     TextField(target.fileName, text: $sortName, axis: .vertical).accessibilityIdentifier("sort-name")
                 }
@@ -74,7 +73,7 @@ struct EditView: View {
                 }
             }
             .autocorrectionDisabled()
-            .navigationTitle("Edit")
+            .navigationTitle("Name and cover")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -95,13 +94,8 @@ struct EditView: View {
         saving = true
         attempt($problem) {
             defer { saving = false }
-            let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
             let sortName = sortName.trimmingCharacters(in: .whitespacesAndNewlines)
             try await model.change { server in
-                if name != target.name {
-                    // The server needs a name; the file name counts as "not set".
-                    try await server.rename(title: target.title, entry: target.entry, to: name.isEmpty ? target.fileName : name)
-                }
                 if sortName != target.sortName {
                     try await server.setSortName(title: target.title, entry: target.entry, to: sortName.isEmpty ? nil : sortName)
                 }
@@ -111,6 +105,34 @@ struct EditView: View {
             }
             dismiss()
         }
+    }
+}
+
+/// Text of which a part can be selected. SwiftUI only copies a whole `Text`.
+private struct SelectableText: UIViewRepresentable {
+    let text: String
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false
+        view.isScrollEnabled = false
+        view.backgroundColor = .clear
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.font = .preferredFont(forTextStyle: .body)
+        view.adjustsFontForContentSizeCategory = true
+        view.accessibilityIdentifier = "file-name"
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        view.text = text
+        view.textColor = UIColor(Color.ink)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+        guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
+        return CGSize(width: width, height: uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
     }
 }
 

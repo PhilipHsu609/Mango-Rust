@@ -14,7 +14,9 @@ use crate::{
     },
     routes::{
         cards::{EntryCard, TitleCard},
-        presentation::{render_error, sort_choices, split_entry_name, NavigationState, SortChoice},
+        presentation::{
+            keywords, render_error, sort_choices, work_name, NavigationState, SortChoice,
+        },
     },
     AppState,
 };
@@ -137,7 +139,7 @@ pub async fn search_entries(
                     .entry_display_name
                     .get(&entry.title)
                     .filter(|name| !name.is_empty())
-                    .map_or_else(|| split_entry_name(&entry.title).0, String::as_str);
+                    .map_or_else(|| work_name(&entry.title), String::clone);
                 if name.to_lowercase().contains(&query) {
                     total += 1;
                     if entries.len() < SEARCH_LIMIT {
@@ -158,13 +160,28 @@ pub async fn search_entries(
 struct TagsTemplate {
     nav: NavigationState,
     tags: Vec<TagWithCount>,
+    /// Words in file names, so these count entries.
+    keywords: Vec<TagWithCount>,
 }
 
-#[derive(serde::Serialize)]
 struct TagWithCount {
     tag: String,
     encoded_tag: String,
     count: usize,
+}
+
+impl TagWithCount {
+    fn new(tag: String, count: usize) -> Self {
+        Self {
+            encoded_tag: percent_encoding::percent_encode(
+                tag.as_bytes(),
+                percent_encoding::NON_ALPHANUMERIC,
+            )
+            .to_string(),
+            tag,
+            count,
+        }
+    }
 }
 
 /// GET /tags - List all tags with their usage counts
@@ -175,27 +192,31 @@ pub async fn list_tags_page(State(state): State<AppState>, user: User) -> Result
     // Count titles for each tag and prepare display data
     let mut tags_with_counts = Vec::new();
     for tag in tags {
-        let title_ids = storage.get_tag_titles(&tag).await?;
-        let count = title_ids.len();
-
-        // URL-encode the tag for links
-        let encoded_tag =
-            percent_encoding::percent_encode(tag.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
-                .to_string();
-
-        tags_with_counts.push(TagWithCount {
-            tag,
-            encoded_tag,
-            count,
-        });
+        let count = storage.get_tag_titles(&tag).await?.len();
+        tags_with_counts.push(TagWithCount::new(tag, count));
     }
 
     // Mango orders tags by descending count, then case-sensitive tag name.
     tags_with_counts.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.tag.cmp(&b.tag)));
 
+    let lib = state.library.load_full();
+    let mut entries_by_keyword = std::collections::BTreeMap::new();
+    for entry in lib
+        .all_titles()
+        .into_iter()
+        .flat_map(|title| &title.entries)
+    {
+        for keyword in keywords(&entry.title) {
+            *entries_by_keyword.entry(keyword).or_default() += 1;
+        }
+    }
     let template = TagsTemplate {
         nav: NavigationState::tags().with_admin(user.is_admin),
         tags: tags_with_counts,
+        keywords: entries_by_keyword
+            .into_iter()
+            .map(|(keyword, count)| TagWithCount::new(keyword.to_string(), count))
+            .collect(),
     };
     Ok(Html(template.render().map_err(render_error)?))
 }
@@ -241,6 +262,43 @@ pub async fn view_tag_page(
             params.sort.as_deref().unwrap_or("auto"),
             ascending,
         ),
+    };
+    Ok(Html(template.render().map_err(render_error)?))
+}
+
+#[derive(Template)]
+#[template(path = "keyword.html")]
+struct KeywordTemplate {
+    nav: NavigationState,
+    name: String,
+    entries: Vec<EntryCard>,
+}
+
+/// GET /keywords/:name - Entries with this keyword in their file name
+pub async fn view_keyword_page(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+    user: User,
+) -> Result<Html<String>> {
+    let lib = state.library.load_full();
+    let mut entries = Vec::new();
+    for title in lib.all_titles() {
+        let info = lib.metadata().read(&title.path).await?;
+        for entry in &title.entries {
+            if keywords(&entry.title).any(|keyword| keyword == name) {
+                entries.push(EntryCard::new(title, entry, &info, &user.username));
+            }
+        }
+    }
+    if entries.is_empty() {
+        return Err(crate::error::Error::NotFound(format!(
+            "No entries with '{name}'"
+        )));
+    }
+    let template = KeywordTemplate {
+        nav: NavigationState::tags().with_admin(user.is_admin),
+        name,
+        entries,
     };
     Ok(Html(template.render().map_err(render_error)?))
 }

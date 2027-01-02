@@ -1,6 +1,6 @@
 use crate::{
     library::{Entry, Title, TitleInfo},
-    routes::presentation::{split_entry_name, url},
+    routes::presentation::{keywords, url, work_name},
 };
 
 /// Shown for entries that cannot be read and titles without a readable entry.
@@ -14,8 +14,7 @@ pub struct EntryCard {
     pub title_name: String,
     /// The name set by an admin, or the file name without its bracketed blocks.
     pub name: String,
-    /// The bracketed blocks after the name, such as language and group.
-    pub labels: Vec<String>,
+    pub keywords: Vec<&'static str>,
     pub path: String,
     pub pages: usize,
     pub progress: i32,
@@ -25,7 +24,6 @@ pub struct EntryCard {
 
 impl EntryCard {
     pub fn new(title: &Title, entry: &Entry, info: &TitleInfo, username: &str) -> Self {
-        let (short_name, labels) = split_entry_name(&entry.title);
         let set = |values: &std::collections::HashMap<String, String>| {
             values
                 .get(&entry.title)
@@ -39,8 +37,8 @@ impl EntryCard {
             // A display name equal to the file name is how a cleared name is stored.
             name: set(&info.entry_display_name)
                 .filter(|name| *name != entry.title)
-                .unwrap_or_else(|| short_name.to_string()),
-            labels: labels.into_iter().map(str::to_string).collect(),
+                .unwrap_or_else(|| work_name(&entry.title)),
+            keywords: keywords(&entry.title).collect(),
             path: entry.path.display().to_string(),
             pages: entry.pages,
             progress: info.get_progress(username, &entry.title).unwrap_or(0),
@@ -86,9 +84,10 @@ impl EntryCard {
 
     /// The small line under the name when the title is already known.
     pub fn detail(&self) -> String {
-        match self.labels.first() {
-            Some(label) if self.error.is_none() => label.clone(),
-            _ => self.status(),
+        if self.keywords.is_empty() || self.error.is_some() {
+            self.status()
+        } else {
+            self.keywords.join(" · ")
         }
     }
 }

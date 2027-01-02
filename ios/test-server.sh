@@ -47,7 +47,7 @@ def book(title, name, pages, hue):
             file.writestr(f"{page:03}.png", png(width, 1160, page, hue))
 
 book("Blue Kettle", "[Blue Kettle] Letters Never Sent [English]", 12, (150, 190, 250))
-book("Blue Kettle", "[Blue Kettle] Midnight Laundry [English]", 4, (240, 180, 210))
+book("Blue Kettle", "[Blue Kettle] Midnight Laundry [English] [無修正]", 4, (240, 180, 210))
 book("Tanuki Post", "Snowed In", 3, (180, 230, 190))
 for number, name in enumerate(["Copper Radio", "Harbor Train", "Moss Garden", "Paper Rabbit", "Velvet Museum"]):
     for volume in range(1, number + 2):

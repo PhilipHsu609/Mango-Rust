@@ -3,7 +3,6 @@
 	const root = document.body;
 	const { title: tid, entry: eid } = root.dataset;
 	const total = Number(root.dataset.pages);
-	const finishedBefore = root.dataset.finished === 'true';
 	const $ = id => document.getElementById(id);
 	const pages = $('pages');
 	const single = $('single');
@@ -55,14 +54,15 @@
 	/**
 	 * Save on the first and last page, every five pages, and on every page of
 	 * long-strip books. `exact` saves any other page too, when leaving.
-	 * Rereading a finished entry never saves, so it stays finished.
+	 * A finished entry is being read again once a few pages in. Having a look at its
+	 * start, or flipping back a little from its end, does not reopen it.
 	 */
 	const save = exact => {
 		// The entry is finished once its last page shows, also as the second of two.
 		const page = spreadOf(current)[1] === total ? total : current;
-		if (finishedBefore || page === savedPage) return;
-		// Flipping back a little from the end does not reopen the entry.
-		if (savedPage === total && total - page < 5) return;
+		if (page === savedPage) return;
+		const few = Math.min(5, Math.max(1, Math.floor(total / 4)));
+		if (savedPage === total && (page === 1 || page < few || total - page < few)) return;
 		if (!exact && !longPages && page !== 1 && page !== total && Math.abs(page - savedPage) < 5) return;
 		const previous = savedPage;
 		savedPage = page;

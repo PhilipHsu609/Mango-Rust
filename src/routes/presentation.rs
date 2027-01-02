@@ -74,36 +74,34 @@ pub fn render_error<E: std::fmt::Display>(e: E) -> Error {
     Error::Internal(format!("Template render error: {}", e))
 }
 
-/// Split an entry's file name into the work's own name and the labels after it,
-/// for display only. Names like `(event) [creator] Work [language] [group]`
-/// repeat the creator and push the work's name out of sight, so bracketed blocks
-/// are cut from both ends. Keeps the full name when nothing else is left.
-pub fn split_entry_name(full: &str) -> (&str, Vec<&str>) {
-    const BRACKETS: [(char, char); 3] = [('[', ']'), ('(', ')'), ('【', '】')];
+/// Words in file names that work like tags of the entry. The app has the same ones.
+const KEYWORDS: [&str; 3] = ["無修正", "カラー化", "DL版"];
 
-    let mut name = full.trim();
-    while let Some(rest) = BRACKETS.iter().find_map(|&(open, close)| {
-        let inner = name.strip_prefix(open)?;
-        Some(&inner[inner.find(close)? + close.len_utf8()..])
-    }) {
-        name = rest.trim_start();
+pub fn keywords(file_name: &str) -> impl Iterator<Item = &'static str> + '_ {
+    KEYWORDS
+        .into_iter()
+        .filter(move |word| file_name.contains(word))
+}
+
+/// The file name without blocks in square brackets and an event in front, for display
+/// only: `(event) [circle (artist)] Work [language]` is shown as `Work`.
+pub fn work_name(file_name: &str) -> String {
+    let mut name = String::new();
+    let mut rest = file_name;
+    while let Some((before, (_, after))) = rest
+        .split_once('[')
+        .and_then(|(before, block)| Some((before, block.split_once(']')?)))
+    {
+        name += before;
+        rest = after;
     }
-    let mut labels = Vec::new();
-    while let Some((rest, label)) = BRACKETS.iter().find_map(|&(open, close)| {
-        let inner = name.strip_suffix(close)?;
-        // Only the last block: start after any earlier closing bracket.
-        let from = inner.rfind(close).map_or(0, |at| at + close.len_utf8());
-        let start = from + inner[from..].find(open)?;
-        Some((&inner[..start], &inner[start + open.len_utf8()..]))
-    }) {
-        labels.insert(0, label.trim());
-        name = rest.trim_end();
-    }
-    if name.is_empty() {
-        (full, Vec::new())
-    } else {
-        (name, labels)
-    }
+    name += rest;
+    let name = name.trim();
+    let name = match name.strip_prefix('(').and_then(|name| name.split_once(')')) {
+        Some((_, work)) if !work.is_empty() => work.trim(),
+        _ => name,
+    };
+    if name.is_empty() { file_name } else { name }.to_string()
 }
 
 /// One way to sort a page's items, linked from its sort sheet.
@@ -137,35 +135,25 @@ pub fn sort_choices(
 
 #[cfg(test)]
 mod tests {
-    use super::split_entry_name;
+    use super::work_name;
 
     #[test]
-    fn entry_names_split_into_the_work_and_its_labels() {
-        for (full, name, labels) in [
+    fn file_names_are_shortened_to_the_work() {
+        for (file_name, name) in [
+            ("[Creator] Work Name [English]", "Work Name"),
             (
-                "[Creator] Work Name [English]",
-                "Work Name",
-                vec!["English"],
+                "(C99) [Circle (Artist)] 作品名 (Series) [中国翻訳] [DL版]",
+                "作品名 (Series)",
             ),
-            (
-                "(C99) [Circle (Artist)] 作品名 (Original) [中国翻訳] [DL版]",
-                "作品名",
-                vec!["Original", "中国翻訳", "DL版"],
-            ),
-            (
-                "【Group】 Work (Part 2) Extra 【無修正】",
-                "Work (Part 2) Extra",
-                vec!["無修正"],
-            ),
-            ("Vol. 1", "Vol. 1", vec![]),
-            ("Vol. 1 (Digital)", "Vol. 1", vec!["Digital"]),
-            // Nothing left, or brackets that do not pair up.
-            ("[Creator] [English]", "[Creator] [English]", vec![]),
-            ("[Creator Work", "[Creator Work", vec![]),
-            ("Work]", "Work]", vec![]),
-            ("", "", vec![]),
+            ("[Creator] Work (2)[English]", "Work (2)"),
+            ("Vol. 1", "Vol. 1"),
+            ("(C99)", "(C99)"),
+            ("[Creator] [English]", "[Creator] [English]"),
+            ("[Creator Work", "[Creator Work"),
+            ("Work]", "Work]"),
+            ("", ""),
         ] {
-            assert_eq!(split_entry_name(full), (name, labels), "{full}");
+            assert_eq!(work_name(file_name), name, "{file_name}");
         }
     }
 }

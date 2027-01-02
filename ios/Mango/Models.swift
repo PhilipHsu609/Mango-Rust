@@ -43,7 +43,15 @@ struct Entry: Codable, Identifiable, Hashable, Sendable {
     /// Why the file cannot be read, if it cannot.
     let errMsg: String?
 
-    var name: EntryName { EntryName(displayName) }
+    var name: String { workName(displayName) }
+
+    /// Words in file names that work like tags of the entry. The website has the same ones.
+    static let keywords = ["無修正", "カラー化", "DL版"]
+    /// The line under the name.
+    var detail: String {
+        let keywords = Self.keywords.filter(title.contains)
+        return keywords.isEmpty ? counted(pages, "page", "pages") : keywords.joined(separator: " · ")
+    }
 }
 
 /// One card in "Recently added": an entry, or a title that got several.
@@ -110,39 +118,12 @@ struct Dimensions: Decodable, Sendable {
     let dimensions: [PageSize]
 }
 
-/// An entry's file name split into the work's own name and the labels after it, for
-/// display only. Follows `split_entry_name` of the server.
-struct EntryName: Equatable, Sendable {
-    let name: String
-    let labels: [String]
-
-    init(_ full: String) {
-        let brackets: [(Character, Character)] = [("[", "]"), ("(", ")"), ("【", "】")]
-        var name = full.trimmingCharacters(in: .whitespaces)[...]
-        var labels: [String] = []
-
-        leading: while true {
-            for (open, close) in brackets where name.first == open {
-                guard let end = name.firstIndex(of: close) else { continue }
-                name = name[name.index(after: end)...].drop(while: \.isWhitespace)
-                continue leading
-            }
-            break
-        }
-        trailing: while true {
-            for (open, close) in brackets where name.last == close {
-                let inner = name.dropLast()
-                // Only the last block: start after any earlier closing bracket.
-                let from = inner.lastIndex(of: close).map(inner.index(after:)) ?? inner.startIndex
-                guard let start = inner[from...].firstIndex(of: open) else { continue }
-                labels.insert(inner[inner.index(after: start)...].trimmingCharacters(in: .whitespaces), at: 0)
-                name = inner[..<start]
-                while name.last?.isWhitespace == true { name = name.dropLast() }
-                continue trailing
-            }
-            break
-        }
-        self.name = name.isEmpty ? full : String(name)
-        self.labels = name.isEmpty ? [] : labels
+/// The file name without blocks in square brackets and an event in front, for display
+/// only. Follows `work_name` of the server.
+func workName(_ fileName: String) -> String {
+    func without(_ pattern: String, in text: String) -> String {
+        text.replacingOccurrences(of: pattern, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
     }
+    let work = without(#"^\([^)]*\)(?=.)"#, in: without(#"\[[^\]]*\]"#, in: fileName))
+    return work.isEmpty ? fileName : work
 }

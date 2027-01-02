@@ -1,18 +1,24 @@
 {% extends "app.html" %}
 
+{% macro tag_list(name, tags, path, unit) %}
+<ul role="list" aria-label="{{ name }}" class="mb-6 flex flex-wrap gap-2">
+  {% for tag in tags %}
+  <li><a href="{{ crate::base_url() }}{{ path }}/{{ tag.encoded_tag }}" class="btn h-auto min-h-11 py-2 font-normal wrap-anywhere">{{ tag.tag }} <span class="text-dim">{{ tag.count }}<span class="sr-only"> {{ unit }}</span></span></a></li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+
 {% block title %}Tags{% endblock %}
 
 {% block content %}
 <div class="px-page pt-safe">
   <h1 class="py-4 text-xl font-bold">Tags</h1>
   {% if tags.is_empty() %}
-  <p class="py-16 text-center text-dim">No tags yet.{% if nav.is_admin %} Add them from the options of a title.{% endif %}</p>
-  {% else %}
-  <ul role="list" class="flex flex-wrap gap-2">
-    {% for tag in tags %}
-    <li><a href="{{ crate::base_url() }}tags/{{ tag.encoded_tag }}" class="btn h-auto min-h-11 py-2 font-normal wrap-anywhere">{{ tag.tag }} <span class="text-dim">{{ tag.count }}<span class="sr-only">{% if tag.count == 1 %} title{% else %} titles{% endif %}</span></span></a></li>
-    {% endfor %}
-  </ul>
+  <p class="mb-6 text-dim">No tags of your own yet.{% if nav.is_admin %} Add them from the options of a title.{% endif %}</p>
+  {% else %}{% call tag_list("Tags", tags, "tags", "titles") %}{% endif %}
+  {% if !keywords.is_empty() %}
+  <h2 class="mb-2 font-semibold">From file names</h2>
+  {% call tag_list("From file names", keywords, "keywords", "entries") %}
   {% endif %}
   <span id="first-screen"></span>
 </div>

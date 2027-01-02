@@ -40,7 +40,7 @@ struct TitleView: View {
                 }
                 ForEach(title.entries) { entry in
                     if chosen == nil {
-                        EntryButton(entry: entry, title: title, detail: entry.name.labels.first)
+                        EntryButton(entry: entry, title: title, detail: entry.detail)
                     } else {
                         choice(entry)
                     }
@@ -48,7 +48,7 @@ struct TitleView: View {
             }
             .padding(.vertical, 8)
         }
-        .background(Color.base)
+        .themedBackground()
         .navigationTitle(title.displayName)
         .navigationSubtitle(summary)
         .navigationBarTitleDisplayMode(.inline)
@@ -91,7 +91,7 @@ struct TitleView: View {
         return Button {
             if isChosen { chosen?.remove(entry.id) } else { chosen?.insert(entry.id) }
         } label: {
-            EntryCard(entry: entry, detail: entry.name.labels.first)
+            EntryCard(entry: entry, detail: entry.detail)
                 .opacity(isChosen ? 1 : 0.5)
                 .overlay(alignment: .topLeading) {
                     Image(systemName: isChosen ? "checkmark.circle.fill" : "circle")
@@ -171,7 +171,7 @@ struct TagView: View {
             }
             .padding(.vertical, 8)
         }
-        .background(Color.base)
+        .themedBackground()
         .navigationTitle(tag)
         .navigationSubtitle(counted(titles.count, "title", "titles"))
         .browsing()
@@ -183,10 +183,36 @@ struct TagView: View {
     }
 }
 
+/// The entries with a keyword in their file name.
+private struct KeywordView: View {
+    @Environment(AppModel.self) private var model
+    let keyword: String
+
+    var body: some View {
+        ScrollView {
+            CardGrid {
+                ForEach(entries) { entry in
+                    EntryButton(entry: entry, detail: model.titlesByID[entry.titleId]?.displayName)
+                }
+            }
+            .padding(.vertical, 8)
+        }
+        .themedBackground()
+        .navigationTitle(keyword)
+        .navigationSubtitle(counted(entries.count, "entry", "entries"))
+        .browsing()
+    }
+
+    private var entries: [Entry] {
+        model.titles.flatMap(\.tree).flatMap(\.entries).filter { $0.title.contains(keyword) }
+    }
+}
+
 struct SearchView: View {
     @Environment(AppModel.self) private var model
     @State private var query = ""
     @State private var found = Found()
+    @FocusState private var typing: Bool
 
     var body: some View {
         NavigationStack {
@@ -194,13 +220,17 @@ struct SearchView: View {
                 if query.isEmpty {
                     if !model.tags.isEmpty {
                         header("Tags")
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8, alignment: .leading)], alignment: .leading, spacing: 8) {
+                        labels {
                             ForEach(tags, id: \.name) { tag in
                                 NavigationLink { TagView(tag: tag.name) } label: { TagLabel(tag: tag.name, count: tag.count) }
-                                    .buttonStyle(.plain)
                             }
                         }
-                        .padding(.horizontal, 12)
+                    }
+                    header("From file names")
+                    labels {
+                        ForEach(Entry.keywords, id: \.self) { keyword in
+                            NavigationLink { KeywordView(keyword: keyword) } label: { TagLabel(tag: keyword) }
+                        }
                     }
                 } else {
                     if !found.titles.isEmpty {
@@ -217,14 +247,14 @@ struct SearchView: View {
                     }
                 }
             }
-            .background(Color.base)
+            .themedBackground()
             .overlay {
                 if !query.isEmpty && found.isEmpty && found.query == query { ContentUnavailableView.search(text: query) }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom) { field }
             .navigationTitle("Search")
         }
-        .searchable(text: $query, prompt: "Titles and entries")
-        .autocorrectionDisabled()
         .task(id: query) {
             guard !query.isEmpty, (try? await Task.sleep(for: .milliseconds(150))) != nil else { return }
             let result = await Found.search(query, in: model.titles)
@@ -236,6 +266,45 @@ struct SearchView: View {
     /// The most used first, as on the website.
     private var tags: [(name: String, count: Int)] {
         model.tags.map { ($0.key, $0.value.count) }.sorted { ($1.1, $0.0) < ($0.1, $1.0) }
+    }
+
+    /// Not `searchable`: that one rearranges the whole screen when it opens and closes.
+    private var field: some View {
+        HStack {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Titles and entries", text: $query)
+                .focused($typing)
+                .submitLabel(.search)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .accessibilityIdentifier("search")
+            if typing || !query.isEmpty {
+                Button("Clear search", systemImage: "xmark.circle.fill") {
+                    query = ""
+                    typing = false
+                }
+                .labelStyle(.iconOnly)
+                .foregroundStyle(.secondary)
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+            }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 4)
+        .frame(minHeight: 48)
+        .contentShape(.capsule)
+        .onTapGesture { typing = true }
+        .glassEffect(in: .capsule)
+        .padding(.horizontal)
+        .padding(.bottom, 8)
+    }
+
+    private func labels(@ViewBuilder _ links: () -> some View) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8, alignment: .leading)], alignment: .leading, spacing: 8) {
+            links()
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 12)
     }
 
     private func header(_ text: String) -> some View {
@@ -299,7 +368,7 @@ struct DownloadsView: View {
                 }
                 .padding(.vertical, 8)
             }
-            .background(Color.base)
+            .themedBackground()
             .overlay {
                 if downloads.books.isEmpty {
                     ContentUnavailableView("No downloads", systemImage: "arrow.down.circle", description: Text("Hold a book and choose Download to read it without a connection."))

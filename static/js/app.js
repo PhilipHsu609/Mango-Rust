@@ -306,14 +306,9 @@ const send = async (method, url, body) => {
 				return;
 			}
 			attempt(submitter, async () => {
-				const { titleId, entryId, fileName } = form.dataset;
-				const { name, sort, cover } = form.elements;
+				const { titleId, entryId } = form.dataset;
+				const { sort, cover } = form.elements;
 				const query = values => new URLSearchParams({ ...(entryId && { eid: entryId }), ...values });
-				if (name.value.trim() !== name.defaultValue) {
-					// The server needs a name; the file name counts as "not set".
-					const value = encodeURIComponent(name.value.trim() || fileName);
-					await send('PUT', `${BASE}api/admin/display_name/${titleId}/${value}?${query({})}`);
-				}
 				if (sort.value.trim() !== sort.defaultValue) {
 					await send('PUT', `${BASE}api/admin/sort_title/${titleId}?${query(sort.value.trim() && { name: sort.value.trim() })}`);
 				}
