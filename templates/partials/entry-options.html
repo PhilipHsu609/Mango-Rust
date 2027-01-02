@@ -4,7 +4,6 @@
     <h1 id="options-name" class="leading-snug font-semibold">{{ entry.name }}</h1>
     <p class="text-sm text-dim">{{ entry.title_name }}</p>
     <ul role="list" aria-label="Details" class="mt-1 flex flex-wrap gap-1">
-      {% for keyword in entry.keywords %}<li class="badge badge-soft badge-sm">{{ keyword }}</li>{% endfor %}
       {% if entry.error.is_none() %}<li class="badge badge-soft badge-sm">{{ entry.page_count() }}</li>{% endif %}
     </ul>
   </div>

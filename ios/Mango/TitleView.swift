@@ -40,7 +40,7 @@ struct TitleView: View {
                 }
                 ForEach(title.entries) { entry in
                     if chosen == nil {
-                        EntryButton(entry: entry, title: title, detail: entry.detail)
+                        EntryButton(entry: entry, title: title, detail: counted(entry.pages, "page", "pages"))
                     } else {
                         choice(entry)
                     }
@@ -91,7 +91,7 @@ struct TitleView: View {
         return Button {
             if isChosen { chosen?.remove(entry.id) } else { chosen?.insert(entry.id) }
         } label: {
-            EntryCard(entry: entry, detail: entry.detail)
+            EntryCard(entry: entry, detail: counted(entry.pages, "page", "pages"))
                 .opacity(isChosen ? 1 : 0.5)
                 .overlay(alignment: .topLeading) {
                     Image(systemName: isChosen ? "checkmark.circle.fill" : "circle")
@@ -183,31 +183,6 @@ struct TagView: View {
     }
 }
 
-/// The entries with a keyword in their file name.
-private struct KeywordView: View {
-    @Environment(AppModel.self) private var model
-    let keyword: String
-
-    var body: some View {
-        ScrollView {
-            CardGrid {
-                ForEach(entries) { entry in
-                    EntryButton(entry: entry, detail: model.titlesByID[entry.titleId]?.displayName)
-                }
-            }
-            .padding(.vertical, 8)
-        }
-        .themedBackground()
-        .navigationTitle(keyword)
-        .navigationSubtitle(counted(entries.count, "entry", "entries"))
-        .browsing()
-    }
-
-    private var entries: [Entry] {
-        model.titles.flatMap(\.tree).flatMap(\.entries).filter { $0.title.contains(keyword) }
-    }
-}
-
 struct SearchView: View {
     @Environment(AppModel.self) private var model
     @State private var query = ""
@@ -220,17 +195,13 @@ struct SearchView: View {
                 if query.isEmpty {
                     if !model.tags.isEmpty {
                         header("Tags")
-                        labels {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8, alignment: .leading)], alignment: .leading, spacing: 8) {
                             ForEach(tags, id: \.name) { tag in
                                 NavigationLink { TagView(tag: tag.name) } label: { TagLabel(tag: tag.name, count: tag.count) }
+                                    .buttonStyle(.plain)
                             }
                         }
-                    }
-                    header("From file names")
-                    labels {
-                        ForEach(Entry.keywords, id: \.self) { keyword in
-                            NavigationLink { KeywordView(keyword: keyword) } label: { TagLabel(tag: keyword) }
-                        }
+                        .padding(.horizontal, 12)
                     }
                 } else {
                     if !found.titles.isEmpty {
@@ -297,14 +268,6 @@ struct SearchView: View {
         .glassEffect(in: .capsule)
         .padding(.horizontal)
         .padding(.bottom, 8)
-    }
-
-    private func labels(@ViewBuilder _ links: () -> some View) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8, alignment: .leading)], alignment: .leading, spacing: 8) {
-            links()
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 12)
     }
 
     private func header(_ text: String) -> some View {

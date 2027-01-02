@@ -74,15 +74,6 @@ pub fn render_error<E: std::fmt::Display>(e: E) -> Error {
     Error::Internal(format!("Template render error: {}", e))
 }
 
-/// Words in file names that work like tags of the entry. The app has the same ones.
-const KEYWORDS: [&str; 3] = ["無修正", "カラー化", "DL版"];
-
-pub fn keywords(file_name: &str) -> impl Iterator<Item = &'static str> + '_ {
-    KEYWORDS
-        .into_iter()
-        .filter(move |word| file_name.contains(word))
-}
-
 /// The file name without blocks in square brackets and an event in front, for display
 /// only: `(event) [circle (artist)] Work [language]` is shown as `Work`.
 pub fn work_name(file_name: &str) -> String {

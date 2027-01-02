@@ -1,6 +1,6 @@
 use crate::{
     library::{Entry, Title, TitleInfo},
-    routes::presentation::{keywords, url, work_name},
+    routes::presentation::{url, work_name},
 };
 
 /// Shown for entries that cannot be read and titles without a readable entry.
@@ -14,7 +14,6 @@ pub struct EntryCard {
     pub title_name: String,
     /// The name set by an admin, or the file name without its bracketed blocks.
     pub name: String,
-    pub keywords: Vec<&'static str>,
     pub path: String,
     pub pages: usize,
     pub progress: i32,
@@ -38,7 +37,6 @@ impl EntryCard {
             name: set(&info.entry_display_name)
                 .filter(|name| *name != entry.title)
                 .unwrap_or_else(|| work_name(&entry.title)),
-            keywords: keywords(&entry.title).collect(),
             path: entry.path.display().to_string(),
             pages: entry.pages,
             progress: info.get_progress(username, &entry.title).unwrap_or(0),
@@ -84,10 +82,10 @@ impl EntryCard {
 
     /// The small line under the name when the title is already known.
     pub fn detail(&self) -> String {
-        if self.keywords.is_empty() || self.error.is_some() {
+        if self.error.is_some() {
             self.status()
         } else {
-            self.keywords.join(" · ")
+            self.page_count()
         }
     }
 }

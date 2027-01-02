@@ -10,8 +10,8 @@ test.describe('Library', () => {
     await page.goto('/library');
     await card(page, 'Tall Tales').click();
     await expect(sheet(page).getByRole('heading', { name: 'Tall Tales' })).toBeVisible();
-    // Names are shortened to the work, with its keywords below.
-    await expect(sheet(page).getByRole('listitem').filter({ hasText: 'Long' })).toContainText('無修正');
+    // Names are shortened to the work, with the number of pages below.
+    await expect(sheet(page).getByRole('listitem').filter({ hasText: 'Long' })).toContainText('30 pages');
     const position = await page.evaluate(() => scrollY);
     expect(position).toBeGreaterThan(0);
 
@@ -95,13 +95,6 @@ test.describe('Library', () => {
     await page.goto('/');
     await page.goto('/library');
     await expect(first).toHaveText('Tall Tales');
-  });
-
-  test('lists books by a keyword in their file names', async ({ page }) => {
-    await page.goto('/tags');
-    await page.getByRole('list', { name: 'From file names' }).getByRole('link', { name: '無修正 1' }).click();
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('無修正');
-    await expect(page.locator('#entries .card-name')).toHaveText(['Long']);
   });
 });
 
