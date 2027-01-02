@@ -16,7 +16,7 @@
   <link rel="manifest" href="{{ crate::base_url() }}static/manifest.json">
 </head>
 
-<body class="min-h-dvh bg-black text-base-content" data-title="{{ title_id }}" data-entry="{{ entry_id }}" data-page="{{ current_page }}" data-pages="{{ entry.pages }}" data-progress="{{ entry.progress }}" data-finished="{{ entry.finished() }}" data-exit-url="{{ exit_url }}">
+<body class="min-h-dvh bg-black text-base-content" data-title="{{ title_id }}" data-entry="{{ entry_id }}" data-page="{{ current_page }}" data-pages="{{ entry.pages }}" data-progress="{{ entry.progress }}" data-exit-url="{{ exit_url }}">
   <main class="mx-auto max-w-4xl">
     <img id="first-page" src="{{ crate::base_url() }}api/page/{{ title_id }}/{{ entry_id }}/{{ current_page }}" alt="Page {{ current_page }}" fetchpriority="high" class="w-full">
     <div id="load-error" hidden class="fixed inset-x-0 bottom-0 z-30 mx-auto max-w-4xl bg-base-100/95 px-safe pt-3 pb-safe">
@@ -149,7 +149,7 @@
   </dialog>
 
   <script src="{{ crate::base_url() }}static/js/sheet.js?v=3"></script>
-  <script src="{{ crate::base_url() }}static/js/reader.js?v=8"></script>
+  <script src="{{ crate::base_url() }}static/js/reader.js?v=9"></script>
 </body>
 
 </html>

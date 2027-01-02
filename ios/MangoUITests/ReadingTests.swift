@@ -190,6 +190,13 @@ final class ReadingTests: AppTestCase {
         showControls()
         XCTAssertEqual(pageNumber.label, "1 / 4")
         tap("Close")
+
+        // Reading the finished entry again was saved.
+        tap("Letters Never Sent")
+        sleep(2)
+        showControls()
+        XCTAssertEqual(pageNumber.label, "4 / 12")
+        tap("Close")
     }
 
     /// After a sheet, the controls are still there or can be shown.
@@ -218,11 +225,20 @@ final class ReadingTests: AppTestCase {
         shot("30 tags")
         app.buttons["Done"].tap()
 
-        choose("Edit name or cover", for: "Harbor Train")
-        type("Night Train", into: app.textFields["name"])
-        shot("31 edit")
+        choose("Name and cover", for: "Harbor Train")
+        let fileName = app.textViews["file-name"]
+        XCTAssertTrue(fileName.waitForExistence(timeout: 5))
+        XCTAssertEqual(fileName.value as? String, "Harbor Train")
+        fileName.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).press(forDuration: 1)
+        sleep(1)
+        shot("31 select a part of the name")
+        type("Night Train", into: app.textFields["sort-name"])
         app.buttons["Save"].tap()
-        XCTAssertTrue(button("Night Train").waitForExistence(timeout: 10))
+        sleep(3)
+        choose("Name and cover", for: "Harbor Train")
+        XCTAssertTrue(app.textFields["sort-name"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields["sort-name"].value as? String, "Night Train")
+        app.buttons["Cancel"].tap()
 
         // The broken file is deleted for good.
         choose("Show entries", for: "Copper Radio")
@@ -242,9 +258,18 @@ final class ReadingTests: AppTestCase {
         button("cozy & warm/ish").tap()
         XCTAssertTrue(button("Tanuki Post").waitForExistence(timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()
-        type("laundry", into: app.searchFields.firstMatch)
+        tap("無修正")
         XCTAssertTrue(button("Midnight Laundry").waitForExistence(timeout: 5))
-        shot("35 found")
+        shot("35 keyword")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(button("カラー化").waitForExistence(timeout: 5))
+        type("laundry", into: app.textFields["search"])
+        XCTAssertTrue(button("Midnight Laundry").waitForExistence(timeout: 5))
+        shot("36 found")
+        tap("Clear search")
+        XCTAssertTrue(button("カラー化").waitForExistence(timeout: 5))
+        XCTAssertFalse(app.keyboards.firstMatch.waitForExistence(timeout: 2))
+        shot("37 search closed")
     }
 
     func test4SettingsAndDownload() {
@@ -299,6 +324,12 @@ final class ReadingTests: AppTestCase {
         app.buttons["Create user"].tap()
         XCTAssertTrue(button("friend").waitForExistence(timeout: 10))
         shot("45 users")
+
+        // In the chosen colors, also while typing.
+        open(tab: "Search")
+        app.textFields["search"].tap()
+        sleep(1)
+        shot("47 search in the theme")
     }
 }
 

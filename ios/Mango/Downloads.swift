@@ -120,7 +120,7 @@ final class Downloads {
             let sizes = try await server.pageSizes(book.entry)
             try Task.checkCancellation()
             guard sizes.count == book.entry.pages else {
-                throw ServerError.refused("“\(book.entry.name.name)” has changed on the server. Remove it and download it again.")
+                throw ServerError.refused("“\(book.entry.name)” has changed on the server. Remove it and download it again.")
             }
             books[index].sizes = sizes
             guard store(books[index]) else { throw CocoaError(.fileWriteUnknown) }

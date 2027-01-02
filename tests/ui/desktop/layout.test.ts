@@ -45,9 +45,9 @@ test.describe('Rows on Home', () => {
     expect(await position()).toBe(100);
     await expect(page).toHaveURL('/');
 
-    // A plain click still opens it.
+    // A plain click still opens it, a book or a title with several new ones.
     await row.getByRole('link').nth(4).click();
-    await expect(page).toHaveURL(/\/reader\//);
+    await expect(page).toHaveURL(/\/reader\/|#title=/);
   });
 });
 

@@ -4,7 +4,7 @@
     <h1 id="options-name" class="leading-snug font-semibold">{{ entry.name }}</h1>
     <p class="text-sm text-dim">{{ entry.title_name }}</p>
     <ul role="list" aria-label="Details" class="mt-1 flex flex-wrap gap-1">
-      {% for label in entry.labels %}<li class="badge badge-soft badge-sm">{{ label }}</li>{% endfor %}
+      {% for keyword in entry.keywords %}<li class="badge badge-soft badge-sm">{{ keyword }}</li>{% endfor %}
       {% if entry.error.is_none() %}<li class="badge badge-soft badge-sm">{{ entry.page_count() }}</li>{% endif %}
     </ul>
   </div>
@@ -20,7 +20,7 @@
   <li><a href="{{ crate::base_url() }}book/{{ entry.title_id }}" data-title-link="{{ entry.title_id }}" class="py-3">All in {{ entry.title_name }}</a></li>
   <li><a href="{{ crate::base_url() }}api/download/{{ entry.title_id }}/{{ entry.id }}" download class="py-3">Download</a></li>
   {% if is_admin %}
-  <li><button type="button" data-show="edit" class="py-3">Edit name or cover</button></li>
+  <li><button type="button" data-show="edit" class="py-3">Name and cover</button></li>
   <li><button type="button" data-delete="{{ crate::base_url() }}api/admin/entry-delete/{{ entry.title_id }}/{{ entry.id }}" class="py-3 text-error">Delete file…</button></li>
   {% endif %}
 </ul>

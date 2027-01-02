@@ -232,17 +232,9 @@ pub async fn title_sheet(
 struct EditForm {
     title_id: String,
     entry_id: Option<String>,
-    display_name: String,
     file_name: String,
     sort_title: String,
     cover_url: String,
-}
-
-/// A name set by an admin. Clearing a name stores the file name, so that counts as none.
-fn set_name(name: Option<&String>, file_name: &str) -> String {
-    name.filter(|name| *name != file_name)
-        .cloned()
-        .unwrap_or_default()
 }
 
 #[derive(Template)]
@@ -269,7 +261,6 @@ pub async fn title_options(
         name: title_name(title, &info),
         edit: EditForm {
             entry_id: None,
-            display_name: set_name(Some(&info.display_name), &title.title),
             file_name: title.title.clone(),
             sort_title: state
                 .storage
@@ -311,7 +302,6 @@ pub async fn entry_options(
     let template = EntryOptionsTemplate {
         is_admin: user.is_admin,
         edit: EditForm {
-            display_name: set_name(info.entry_display_name.get(&entry.title), &entry.title),
             file_name: entry.title.clone(),
             sort_title: state
                 .storage

@@ -3,21 +3,19 @@ import XCTest
 
 final class MangoTests: XCTestCase {
     /// The same cases as in `presentation.rs` of the server.
-    func testEntryNamesSplitIntoTheWorkAndItsLabels() {
-        let cases: [(String, String, [String])] = [
-            ("[Creator] Work Name [English]", "Work Name", ["English"]),
-            ("(C99) [Circle (Artist)] 作品名 (Original) [中国翻訳] [DL版]", "作品名", ["Original", "中国翻訳", "DL版"]),
-            ("【Group】 Work (Part 2) Extra 【無修正】", "Work (Part 2) Extra", ["無修正"]),
-            ("Vol. 1", "Vol. 1", []),
-            ("Vol. 1 (Digital)", "Vol. 1", ["Digital"]),
-            ("[Creator] [English]", "[Creator] [English]", []),
-            ("[Creator Work", "[Creator Work", []),
-            ("Work]", "Work]", []),
-            ("", "", []),
-        ]
-        for (full, name, labels) in cases {
-            XCTAssertEqual(EntryName(full).name, name, full)
-            XCTAssertEqual(EntryName(full).labels, labels, full)
+    func testFileNamesAreShortenedToTheWork() {
+        for (fileName, name) in [
+            ("[Creator] Work Name [English]", "Work Name"),
+            ("(C99) [Circle (Artist)] 作品名 (Series) [中国翻訳] [DL版]", "作品名 (Series)"),
+            ("[Creator] Work (2)[English]", "Work (2)"),
+            ("Vol. 1", "Vol. 1"),
+            ("(C99)", "(C99)"),
+            ("[Creator] [English]", "[Creator] [English]"),
+            ("[Creator Work", "[Creator Work"),
+            ("Work]", "Work]"),
+            ("", ""),
+        ] {
+            XCTAssertEqual(workName(fileName), name, fileName)
         }
     }
 
@@ -45,11 +43,17 @@ final class MangoTests: XCTestCase {
         XCTAssertEqual(progress.pageToSave(showing: 10...10, exact: true), 10)
     }
 
-    func testRereadingAFinishedEntryNeverSaves() {
+    func testRereadingAFinishedEntrySavesOnceAFewPagesIn() {
         var progress = ReadingProgress(total: 20, fraction: 1)
         XCTAssertEqual(progress.start, 1)
         XCTAssertNil(progress.pageToSave(showing: 1...1, exact: true))
-        XCTAssertNil(progress.pageToSave(showing: 12...12, exact: true))
+        XCTAssertNil(progress.pageToSave(showing: 4...4, exact: true), "a look at the start")
+        XCTAssertEqual(progress.pageToSave(showing: 5...5, exact: false), 5)
+        XCTAssertEqual(progress.pageToSave(showing: 2...2, exact: true), 2, "reopened, so every page counts")
+        // Short entries too.
+        var short = ReadingProgress(total: 3, fraction: 1)
+        XCTAssertNil(short.pageToSave(showing: 1...1, exact: true))
+        XCTAssertEqual(short.pageToSave(showing: 2...2, exact: true), 2)
     }
 
     func testResumesOnTheExactPage() {

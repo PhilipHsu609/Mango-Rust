@@ -60,13 +60,25 @@ test.describe('Reader in scroll mode', () => {
     expect(await reading.savedPage('Long')).toBe(30);
   });
 
-  test('keeps a finished book finished when rereading it', async ({ reading, user }) => {
+  test('keeps a finished book finished after a look at its start', async ({ reading, user }) => {
     const { id, entries } = await titleByName(user, 'Tall Tales');
     await user.put(`/api/progress/${id}/30?eid=${entries[0].id}`);
-    await reading.open('Long', 1);
-    await reading.seek(10);
+    await reading.open('Long');
+    await expect(reading.position).toHaveText('1 / 30');
+    await reading.seek(4);
     await reading.exit();
     expect(await reading.savedPage('Long')).toBe(30);
+  });
+
+  test('saves the progress of a finished book that is read again', async ({ reading, user }) => {
+    const { id, entries } = await titleByName(user, 'Tall Tales');
+    await user.put(`/api/progress/${id}/30?eid=${entries[0].id}`);
+    await reading.open('Long');
+    await reading.seek(12);
+    await reading.exit();
+    expect(await reading.savedPage('Long')).toBe(12);
+    await reading.open('Long');
+    await expect(reading.position).toHaveText('12 / 30');
   });
 
   test('saves the page when leaving with the Back button of the browser', async ({ page, reading }) => {

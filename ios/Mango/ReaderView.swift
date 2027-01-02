@@ -207,7 +207,7 @@ private struct EntryReader: View {
             HStack(spacing: 4) {
                 control("Close", "xmark", close)
                 VStack(alignment: .leading) {
-                    Text(model.entry.name.name).font(.subheadline.bold()).lineLimit(1)
+                    Text(model.entry.name).font(.subheadline.bold()).lineLimit(1)
                     Text(model.position)
                         .font(.caption).foregroundStyle(.secondary).monospacedDigit()
                         .accessibilityIdentifier("page-number")
@@ -244,7 +244,7 @@ private struct EntryReader: View {
             Button(action: close) { Text("Close").frame(maxWidth: .infinity) }.buttonStyle(.glass)
             if let index = entries.firstIndex(where: { $0.id == model.entry.id }), index + 1 < entries.count {
                 let next = entries[index + 1]
-                Button { open(next) } label: { Text("Next: \(next.name.name)").lineLimit(1).frame(maxWidth: .infinity) }
+                Button { open(next) } label: { Text("Next: \(next.name)").lineLimit(1).frame(maxWidth: .infinity) }
                     .buttonStyle(.glassProminent)
                     .foregroundStyle(Color.base)
             }
@@ -264,8 +264,8 @@ private struct EntryReader: View {
                 } label: {
                     HStack {
                         VStack(alignment: .leading) {
-                            Text(entry.name.name)
-                            if let label = entry.name.labels.first { Text(label).font(.caption).foregroundStyle(.secondary) }
+                            Text(entry.name)
+                            Text(entry.detail).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         if entry.id == model.entry.id { Image(systemName: "book").foregroundStyle(Color.accent) }
