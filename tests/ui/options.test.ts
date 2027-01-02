@@ -114,4 +114,67 @@ test.describe('Options', () => {
     await expect(page.locator('#contents .card-name')).toHaveText(['One', 'Three']);
     expect([await exists(files('One')), await exists(files('Two'))]).toEqual([true, false]);
   });
+
+  test('moves a book to a recommended title, after asking', async ({ page, admin, server, title }) => {
+    const author = `Author ${randomUUID().slice(0, 8)}`;
+    await writeArchive(join(server.libraryPath, author, 'First.zip'), [png(80, 120)]);
+    await writeArchive(join(server.libraryPath, title.title, `[Circle (${author})] Lost.zip`), [png(80, 120)]);
+    await admin.post('/api/admin/scan');
+    await page.reload();
+
+    let sheet = await options(page, 'Options for Lost');
+    await sheet.getByRole('button', { name: 'Move to…' }).click();
+    await expect(sheet.getByRole('heading', { level: 1 })).toHaveText('Move “Lost”');
+    await sheet.getByRole('button', { name: `${author} Named after the author` }).click();
+    await expect(sheet.getByText(`To ${author}`)).toBeVisible();
+    await expect(sheet.getByText('This folder is created.')).toBeHidden();
+    await sheet.getByRole('button', { name: 'Back' }).click();
+    await sheet.getByRole('button', { name: `${author} Named after the author` }).click();
+    await sheet.getByRole('button', { name: 'Move', exact: true }).click();
+    await expect(page.locator('#contents .card-name')).toHaveText(['One', 'Three', 'Two']);
+    await page.goto(`/book/${(await titleByName(admin, author)).id}`);
+    await expect(page.locator('#contents .card-name')).toHaveText(['Lost', 'First']);
+  });
+
+  test('moves chosen books to a new folder, and reports one that cannot', async ({ page, server, admin, title }) => {
+    const folder = `New ${randomUUID().slice(0, 8)}`;
+    await writeArchive(join(server.libraryPath, folder, 'Two.cbz'), [png(80, 120)]);
+    await (await options(page, 'Title options')).getByRole('button', { name: 'Select entries' }).click();
+    for (const name of ['One', 'Two']) await page.locator('#contents').getByRole('link', { name }).click();
+    await page.locator('#select-bar').getByRole('button', { name: 'Move…' }).click();
+    const sheet = page.locator('#options-sheet');
+    await expect(sheet.getByRole('heading', { level: 1 })).toHaveText('Move 2 entries');
+    await sheet.getByLabel('Folder').fill(folder);
+    await sheet.getByRole('button', { name: 'Next' }).click();
+    await expect(sheet.getByText('This folder is created.')).toBeVisible();
+    const told = page.waitForEvent('dialog').then(async dialog => {
+      await dialog.accept();
+      return dialog.message();
+    });
+    await sheet.getByRole('button', { name: 'Move', exact: true }).click();
+    expect(await told).toBe('Two: There is already an entry with this name');
+    await expect(page.locator('#contents .card-name')).toHaveText(['Three', 'Two']);
+    expect((await titleByName(admin, folder)).entries.map(entry => entry.title).sort()).toEqual(['One', 'Two']);
+    expect(title.entries).toHaveLength(3);
+  });
+
+  test('joins a title with another, and shows that one', async ({ page, server, admin, title }) => {
+    const folder = `Joined ${randomUUID().slice(0, 8)}`;
+    await writeArchive(join(server.libraryPath, folder, 'Zero.zip'), [png(80, 120)]);
+    await admin.post('/api/admin/scan');
+    const sheet = await options(page, 'Title options');
+    await sheet.getByRole('button', { name: 'Move all entries to…' }).click();
+    await sheet.getByLabel('Folder').fill('..');
+    await sheet.getByRole('button', { name: 'Next' }).click();
+    await sheet.getByRole('button', { name: 'Move', exact: true }).click();
+    await expect(sheet.getByRole('alert')).toHaveText('This is not a valid folder name');
+    await sheet.getByRole('button', { name: 'Back' }).click();
+    await sheet.getByLabel('Folder').fill(folder);
+    await sheet.getByRole('button', { name: 'Next' }).click();
+    await expect(sheet.getByText('This folder is created.')).toBeHidden();
+    await sheet.getByRole('button', { name: 'Move', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: folder })).toBeVisible();
+    await expect(page.getByText('4 entries')).toBeVisible();
+    expect(await exists(join(server.libraryPath, title.title))).toBe(false);
+  });
 });

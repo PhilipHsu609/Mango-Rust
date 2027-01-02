@@ -76,6 +76,36 @@ struct DeletePreview: Decodable, Sendable {
     let removesTitle: Bool
 }
 
+/// Where entries are moved to.
+enum Destination: Hashable, Sendable {
+    case title(Title.ID, name: String)
+    case newFolder(String)
+}
+
+struct MoveSuggestions: Decodable, Sendable {
+    struct Title: Decodable, Identifiable, Sendable {
+        let id: String
+        let name: String
+        let reason: String
+    }
+    let destinations: [Title]
+    /// Offered when no folder is named after the author or club yet.
+    let newFolder: String?
+}
+
+struct MoveResult: Decodable, Sendable {
+    struct Kept: Decodable, Sendable {
+        let name: String
+        let reason: String
+    }
+    let moved: Int
+    /// What could not be moved.
+    let kept: [Kept]
+    /// What went wrong after the files were moved.
+    let warnings: [String]
+    var problems: String { (kept.map { "\($0.name): \($0.reason)" } + warnings).joined(separator: "\n") }
+}
+
 struct StorageReport: Decodable, Sendable {
     struct Issue: Decodable, Hashable, Sendable {
         let path: String

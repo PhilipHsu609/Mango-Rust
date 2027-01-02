@@ -280,9 +280,6 @@ pub async fn update_progress(
     crate::auth::Username(username): crate::auth::Username,
 ) -> Json<serde_json::Value> {
     let lib = state.library.load();
-    let Some(title) = lib.get_title(&title_id) else {
-        return api_failure("Nil assertion failed".to_string());
-    };
     let page = match page.parse::<i32>() {
         Ok(page) => page,
         Err(_) => {
@@ -291,7 +288,8 @@ pub async fn update_progress(
     };
 
     if let Some(entry_id) = query.eid {
-        let Some(entry) = lib.get_entry(&title_id, &entry_id) else {
+        // An open reader still names the old title after its entry was moved.
+        let Some((title, entry)) = lib.find_entry(&entry_id) else {
             return api_failure("Nil assertion failed".to_string());
         };
         if page < 0 || page > entry.pages as i32 {
@@ -305,6 +303,9 @@ pub async fn update_progress(
             return api_failure(error.to_string());
         }
     } else {
+        let Some(title) = lib.get_title(&title_id) else {
+            return api_failure("Nil assertion failed".to_string());
+        };
         let result = if page == 0 {
             lib.metadata().unread_all(title, &username).await
         } else {

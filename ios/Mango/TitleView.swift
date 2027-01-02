@@ -21,6 +21,7 @@ struct TitleView: View {
     @State private var title: Title
     /// The chosen entries, while choosing.
     @State private var chosen: Set<Entry.ID>?
+    @State private var moving: Moving?
     @State private var problem: String?
 
     init(title: Title) {
@@ -64,6 +65,7 @@ struct TitleView: View {
             }
         }
         .alert(for: $problem)
+        .sheet(item: $moving) { MoveView(moving: $0) }
         .browsing(title: id)
     }
 
@@ -121,6 +123,13 @@ struct TitleView: View {
                     self.chosen = nil
                 }
                 .disabled(chosen.isEmpty)
+                if model.isAdmin {
+                    Button("Move to…", systemImage: "folder") {
+                        moving = Moving(title: title, entries: title.entries.filter { chosen.contains($0.id) })
+                        self.chosen = nil
+                    }
+                    .disabled(chosen.isEmpty)
+                }
             }
         } else {
             ToolbarItemGroup {
@@ -317,7 +326,9 @@ struct DownloadsView: View {
                 }
                 CardGrid {
                     ForEach(downloads.books) { book in
-                        EntryButton(entry: book.entry, place: "download", detail: book.titleName)
+                        // It may have been moved since it was downloaded.
+                        let entry = model.entriesByID[book.id] ?? book.entry
+                        EntryButton(entry: entry, place: "download", detail: model.titlesByID[entry.titleId]?.displayName ?? book.titleName)
                             .overlay(alignment: .top) {
                                 if !downloads.isComplete(book) {
                                     ProgressView(value: Double(downloads.done[book.id] ?? 0), total: Double(book.files))

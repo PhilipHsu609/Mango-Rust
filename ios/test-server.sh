@@ -49,6 +49,7 @@ def book(title, name, pages, hue):
 book("Blue Kettle", "[Blue Kettle] Letters Never Sent [English]", 12, (150, 190, 250))
 book("Blue Kettle", "[Blue Kettle] Midnight Laundry [English]", 4, (240, 180, 210))
 book("Tanuki Post", "Snowed In", 3, (180, 230, 190))
+book("Velvet Museum", "[Night Club (Moss Garden)] Lost Book", 2, (200, 200, 120))
 for number, name in enumerate(["Copper Radio", "Harbor Train", "Moss Garden", "Paper Rabbit", "Velvet Museum"]):
     for volume in range(1, number + 2):
         book(name, f"Vol. {volume}", 2, (250 - 30 * number, 160 + 15 * number, 120 + 25 * number))

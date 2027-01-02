@@ -6,17 +6,19 @@ use axum::{
 use serde::Deserialize;
 
 use crate::{
-    auth::User,
+    auth::{AdminOnly, User},
     error::{Error, Result},
     library::{
+        entry_move::{self, Suggestions},
         ordering::{compare_title_keys, EntryOrdering, SortOptions, TitleSortKey},
         reading::title_progress_percent,
         Library, SortMethod, Title,
     },
     routes::{
+        admin::entries::MoveQuery,
         api::catalog::sorted_entries,
         cards::{count, title_cover, title_name, EntryCard, TitleCard},
-        presentation::{render_error, sort_choices, NavigationState, SortChoice},
+        presentation::{render_error, sort_choices, work_name, NavigationState, SortChoice},
     },
     AppState,
 };
@@ -241,6 +243,7 @@ struct EditForm {
 #[template(path = "partials/title-options.html")]
 struct TitleOptionsTemplate {
     is_admin: bool,
+    has_entries: bool,
     name: String,
     edit: EditForm,
     tags: Vec<String>,
@@ -258,6 +261,7 @@ pub async fn title_options(
     let info = lib.metadata().read(&title.path).await?;
     let template = TitleOptionsTemplate {
         is_admin: user.is_admin,
+        has_entries: !title.entries.is_empty(),
         name: title_name(title, &info),
         edit: EditForm {
             entry_id: None,
@@ -313,6 +317,49 @@ pub async fn entry_options(
             entry_id: Some(entry_id),
         },
         entry: card,
+    };
+    Ok(Html(template.render().map_err(render_error)?))
+}
+
+#[derive(Template)]
+#[template(path = "partials/move.html")]
+struct MoveTemplate<'a> {
+    /// What is moved: the name of one entry, or how many.
+    what: String,
+    from: &'a Title,
+    /// The entry IDs as JSON, or `null` for the whole title.
+    ids: String,
+    suggestions: Suggestions<'a>,
+    /// Every folder in the library.
+    folders: Vec<&'a str>,
+}
+
+/// GET /book/:id/move - The sheet to choose a destination as an HTML fragment
+pub async fn move_sheet(
+    State(state): State<AppState>,
+    AdminOnly(_username): AdminOnly,
+    Path(title_id): Path<String>,
+    Query(query): Query<MoveQuery>,
+) -> Result<Html<String>> {
+    let lib = state.library.load_full();
+    let title = find_title(&lib, &title_id)?;
+    let ids = query.ids();
+    let entries = entry_move::chosen(title, ids.as_deref())
+        .ok_or_else(|| Error::NotFound("Entry not found".to_string()))?;
+    let template = MoveTemplate {
+        what: match entries.as_slice() {
+            [entry] => format!("“{}”", work_name(&entry.title)),
+            entries => count(entries.len(), "entry", "entries"),
+        },
+        from: title,
+        suggestions: entry_move::suggest(&lib, title, &entries, ids.is_none()),
+        folders: lib
+            .get_titles()
+            .into_iter()
+            .filter(|other| other.id != title.id)
+            .map(|title| title.title.as_str())
+            .collect(),
+        ids: serde_json::to_string(&ids)?,
     };
     Ok(Html(template.render().map_err(render_error)?))
 }

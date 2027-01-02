@@ -184,6 +184,30 @@ struct Server: Sendable {
         return answer.warnings
     }
 
+    /// Without entries, where all of the title belongs.
+    func moveSuggestions(_ entries: [Entry]?, of title: Title.ID) async throws -> MoveSuggestions {
+        try await get("api/admin/move/\(title)" + Self.query(["entries": entries?.map(\.id).joined(separator: ",")]))
+    }
+
+    /// Without entries, all of the title is moved. `folder` is created if it does not exist.
+    func move(_ entries: [Entry]?, of title: Title.ID, to destination: Destination) async throws -> MoveResult {
+        struct Body: Encodable {
+            let entries: [Entry.ID]?
+            var title: Title.ID?
+            var newFolder: String?
+            enum CodingKeys: String, CodingKey { case entries, title, newFolder = "new_folder" }
+        }
+        var body = Body(entries: entries?.map(\.id))
+        switch destination {
+        case .title(let id, _): body.title = id
+        case .newFolder(let name): body.newFolder = name
+        }
+        let answer = try await send(
+            "POST", "api/admin/move/\(title)", body: JSONEncoder().encode(body), type: "application/json", timeout: 600
+        )
+        return try await Self.decode(MoveResult.self, from: answer)
+    }
+
     // MARK: Administration
 
     struct ScanProgress: Decodable { let scanning: Bool, completed: Int, total: Int }

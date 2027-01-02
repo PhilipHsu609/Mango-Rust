@@ -1,0 +1,33 @@
+<h1 id="options-name" class="text-lg leading-snug font-semibold">Move {{ what }}</h1>
+<p class="mb-3 text-sm text-dim">From {{ from.title }}</p>
+<p data-message role="alert" class="alert alert-error my-2" hidden></p>
+<div data-section="menu">
+  {% if !suggestions.destinations.is_empty() %}
+  <h2 class="font-semibold">Recommended</h2>
+  <ul role="list" class="menu mb-3 w-full p-0 text-base">
+    {% for destination in suggestions.destinations %}
+    <li><button type="button" data-move-title="{{ destination.title.id }}" data-move-name="{{ destination.title.title }}" class="flex flex-col items-start gap-0 py-2.5">
+      <span class="wrap-anywhere">{{ destination.title.title }}</span>
+      <span class="text-sm text-dim">{{ destination.reason }}</span>
+    </button></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <form data-move-folder>
+    <label for="move-folder" class="mb-1 block font-semibold">{% if suggestions.destinations.is_empty() %}Folder{% else %}Another folder{% endif %}</label>
+    <div class="flex gap-2">
+      <input id="move-folder" name="folder" type="text" list="all-folders" required autocomplete="off" autocapitalize="none" value="{{ suggestions.new_folder.as_deref().unwrap_or_default() }}" aria-describedby="move-folder-hint" class="input input-lg min-w-0 flex-1 text-base">
+      <button type="submit" class="btn btn-lg">Next</button>
+    </div>
+    <p id="move-folder-hint" class="mt-1 text-sm text-dim">Type to find a folder. A new name creates one.</p>
+    <datalist id="all-folders">{% for folder in folders %}<option value="{{ folder }}"></option>{% endfor %}</datalist>
+  </form>
+</div>
+<div data-section="confirm" hidden>
+  <p class="wrap-anywhere">To <strong data-move-to></strong></p>
+  <p data-move-new class="mt-1 text-sm text-dim" hidden>This folder is created.</p>
+  <div class="mt-4 flex gap-3">
+    <button type="button" data-show="menu" class="btn btn-lg flex-1">Back</button>
+    <button type="button" data-move="{{ crate::base_url() }}api/admin/move/{{ from.id }}" data-move-entries="{{ ids }}" class="btn btn-primary btn-lg flex-1">Move</button>
+  </div>
+</div>

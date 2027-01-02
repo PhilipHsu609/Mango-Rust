@@ -193,6 +193,38 @@ impl TitleInfo {
         self.date_added.remove(entry_title);
     }
 
+    /// Take over every key `from` stores for one entry, except the progress of users
+    /// who have read it here later than there.
+    pub fn copy_entry(&mut self, from: &TitleInfo, entry_title: &str) {
+        for user in from.progress.keys().chain(from.last_read.keys()) {
+            // Normalized, so they compare as text.
+            let read = |info: &TitleInfo| info.last_read.get(user)?.get(entry_title).cloned();
+            let time = read(from);
+            if read(self) > time {
+                continue;
+            }
+            if let Some(time) = time {
+                let times = self.last_read.entry(user.clone()).or_default();
+                times.insert(entry_title.to_string(), time);
+            }
+            if let Some(page) = from.get_progress(user, entry_title) {
+                let pages = self.progress.entry(user.clone()).or_default();
+                pages.insert(entry_title.to_string(), page);
+            } else {
+                self.remove_progress(user, entry_title);
+            }
+        }
+        for (values, from) in [
+            (&mut self.entry_display_name, &from.entry_display_name),
+            (&mut self.entry_cover_url, &from.entry_cover_url),
+            (&mut self.date_added, &from.date_added),
+        ] {
+            if let Some(value) = from.get(entry_title) {
+                values.insert(entry_title.to_string(), value.clone());
+            }
+        }
+    }
+
     /// Normalize persisted timestamps to Mango's UTC RFC 3339 representation.
     pub fn normalize_entry_timestamps(&mut self) {
         for user_last_read in self.last_read.values_mut() {
@@ -258,6 +290,39 @@ fn move_entry_key<T>(values: &mut HashMap<String, T>, old_key: &str, new_key: &s
 #[cfg(test)]
 mod tests {
     use super::TitleInfo;
+
+    #[test]
+    fn copied_entries_keep_the_latest_reading() {
+        let mut from = TitleInfo::default();
+        let mut to = TitleInfo::default();
+        for (user, here, there) in [("earlier", 10, 20), ("later", 20, 10)] {
+            from.set_progress(user, "Vol 1", 5);
+            from.set_last_read(user, "Vol 1", there);
+            to.set_progress(user, "Vol 1", 9);
+            to.set_last_read(user, "Vol 1", here);
+        }
+        from.set_progress("new", "Vol 1", 3);
+        from.set_progress("new", "Vol 2", 4);
+        from.set_date_added("Vol 1", 1);
+        // Marked as unread there, which leaves the time.
+        from.set_progress("unread", "Vol 1", 2);
+        from.remove_progress("unread", "Vol 1");
+        to.progress
+            .entry("unread".into())
+            .or_default()
+            .insert("Vol 1".into(), 7);
+
+        to.copy_entry(&from, "Vol 1");
+
+        let page = |user| to.get_progress(user, "Vol 1");
+        assert_eq!(
+            [page("earlier"), page("later"), page("new"), page("unread")],
+            [Some(5), Some(9), Some(3), None]
+        );
+        assert_eq!(to.get_last_read("earlier", "Vol 1"), Some(20));
+        assert_eq!(to.get_date_added("Vol 1"), Some(1));
+        assert_eq!(to.get_progress("new", "Vol 2"), None);
+    }
 
     #[test]
     fn remove_entry_clears_every_key_for_that_entry_only() {

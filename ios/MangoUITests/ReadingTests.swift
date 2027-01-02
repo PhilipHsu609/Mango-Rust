@@ -315,7 +315,48 @@ final class EditingTests: AppTestCase {
         shot("37 search closed")
     }
 
-    func test2OffersAnUpdate() {
+    func test2MoveEntries() {
+        start()
+        open(tab: "Library")
+        // To the recommended title.
+        choose("Show entries", for: "Velvet Museum")
+        choose("Move to", for: "Lost Book")
+        XCTAssertTrue(button("Named after the author").waitForExistence(timeout: 10))
+        shot("38 move")
+        tap("Named after the author")
+        XCTAssertTrue(app.alerts.staticTexts["To “Moss Garden”."].waitForExistence(timeout: 5))
+        shot("39 move, asking")
+        app.alerts.buttons["Move"].tap()
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: button("Lost Book"))
+        wait(for: [gone], timeout: 15)
+        XCTAssertTrue(app.navigationBars["Velvet Museum"].exists)
+        closeSheet()
+
+        // All of a title, to a folder found by its name. Two are there already.
+        choose("Move all entries to", for: "Moss Garden")
+        type("paper", into: app.textFields["folder"])
+        XCTAssertTrue(button("New folder “paper”").waitForExistence(timeout: 5))
+        tap("Paper Rabbit")
+        app.alerts.buttons["Move"].tap()
+        XCTAssertTrue(app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Vol. 1: There is already'")).firstMatch.waitForExistence(timeout: 15))
+        app.alerts.buttons["OK"].tap()
+        sleep(1)
+        choose("Show entries", for: "Paper Rabbit")
+        XCTAssertTrue(button("Lost Book").waitForExistence(timeout: 10))
+        closeSheet()
+
+        // To a new folder, which replaces the old one.
+        choose("Move all entries to", for: "Moss Garden")
+        type("Moss Park", into: app.textFields["folder"])
+        tap("New folder “Moss Park”")
+        app.alerts.buttons["Move"].tap()
+        XCTAssertTrue(button("Moss Park").waitForExistence(timeout: 15))
+        sleep(1)
+        XCTAssertFalse(button("Moss Garden").exists)
+        shot("40 library after moving")
+    }
+
+    func test3OffersAnUpdate() {
         // Made by the workflow with `source.sh`.
         app.launchArguments = ["-updateSource", "file:///tmp/mango-source.json"]
         start()
