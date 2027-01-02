@@ -188,3 +188,46 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  release:
+    name: Release
+    if: inputs.publish != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ inputs.publish }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check that the run tested this code
+        run: |
+          read -r conclusion tested < <(gh run view "$RUN" --json conclusion,headSha -q '"\(.conclusion) \(.headSha)"')
+          if [ "$conclusion" != success ] || ! git diff --quiet "$tested" HEAD -- ios; then
+            echo "::error::Run $RUN did not succeed with the app as it is now."
+            exit 1
+          fi
+
+      - name: Publish
+        run: |
+          gh run download "$RUN" --name Mango.ipa
+          version=$(unzip -p Mango.ipa Payload/Mango.app/Info.plist \
+            | python3 -c 'import plistlib, sys; print(plistlib.loads(sys.stdin.buffer.read())["CFBundleShortVersionString"])')
+          # Not v…: those tags are versions of the server.
+          tag=ios-$version
+          previous=$(git describe --tags --abbrev=0 --match 'ios-*' 2>/dev/null || true)
+          if [ -n "$previous" ]; then
+            git log --no-merges --format='- %s' "$previous..HEAD" -- ios > notes.md
+          else
+            echo '- First release' > notes.md
+          fi
+          ./ios/source.sh "$version" "https://github.com/$GH_REPO/releases/download/$tag/Mango.ipa" Mango.ipa notes.md > source.json
+          gh release create "$tag" --target "$GITHUB_SHA" --title "iPhone app $version" --notes-file notes.md Mango.ipa source.json
