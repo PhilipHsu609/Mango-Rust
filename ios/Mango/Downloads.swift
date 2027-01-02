@@ -29,7 +29,7 @@ final class Downloads {
             guard let data = try? Data(contentsOf: folder.appending(path: "book.json")),
                   let book = try? JSONDecoder().decode(Book.self, from: data) else { continue }
             books.append(book)
-            done[book.id] = ((try? files.contentsOfDirectory(atPath: folder.path()))?.count ?? 1) - 1
+            done[book.id] = ((try? files.contentsOfDirectory(atPath: folder.path(percentEncoded: false)))?.count ?? 1) - 1
         }
         books.sort { ($0.titleName, $0.entry.sortTitle) < ($1.titleName, $1.entry.sortTitle) }
     }
@@ -46,7 +46,7 @@ final class Downloads {
     func file(_ id: Entry.ID, page: Int) -> URL? {
         guard contains(id) else { return nil }
         let file = root.appending(path: "\(id)/\(page)")
-        return FileManager.default.fileExists(atPath: file.path()) ? file : nil
+        return FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) ? file : nil
     }
 
     func add(_ entries: [Entry], of titleName: String, from server: Server?) {

@@ -32,6 +32,9 @@ final class AppModel {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(unsaved), forKey: Self.unsavedKey) }
     }
 
+    /// Entries whose progress is on its way.
+    @ObservationIgnored private var sending: Set<Entry.ID> = []
+
     private struct Unsaved: Codable {
         let page: Int
         /// What the server had before.
@@ -182,19 +185,25 @@ final class AppModel {
         unsaved[entry.id] = Unsaved(page: page, base: unsaved[entry.id]?.base ?? self.page(of: entry.id))
         progress[entry.id] = Double(page) / Double(max(entry.pages, 1))
         lastRead[entry.id] = Int(Date.now.timeIntervalSince1970)
-        guard let server else { return }
+        // One at a time: of two on their way, the older one could arrive last and stay.
+        guard let server, sending.insert(entry.id).inserted else { return }
+        defer { sending.remove(entry.id) }
         // Finishes also when the app is left at this moment.
         let background = UIApplication.shared.beginBackgroundTask()
         defer { UIApplication.shared.endBackgroundTask(background) }
-        do {
-            try await server.saveProgress(entry, page: page)
-        } catch let error where error is URLError || error is CancellationError {
-            return
-        } catch {
-            unsaved[entry.id] = nil
-            throw error
+        while let item = unsaved[entry.id] {
+            do {
+                try await server.saveProgress(entry, page: item.page)
+            } catch let error where error is URLError || error is CancellationError {
+                return
+            } catch {
+                unsaved[entry.id] = nil
+                throw error
+            }
+            // Read on meanwhile, so there is a newer page to send.
+            let newer = unsaved[entry.id].flatMap { $0.page == item.page ? nil : $0.page }
+            unsaved[entry.id] = newer.map { Unsaved(page: $0, base: item.page) }
         }
-        if unsaved[entry.id]?.page == page { unsaved[entry.id] = nil }
     }
 
     /// `progress` holds what the server has now.

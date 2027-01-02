@@ -121,7 +121,8 @@ final class MangoTests: XCTestCase {
 
     @MainActor
     func testDownloadsAreFoundAgainAfterARestart() throws {
-        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        // With a space, like the "Application Support" folder it is really in.
+        let root = URL.temporaryDirectory.appending(path: "Application Support \(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let entry = Entry(
             id: "e", title: "Book", sortTitle: "Book", titleId: "t", titleTitle: "Title", displayName: "Book",
@@ -138,7 +139,7 @@ final class MangoTests: XCTestCase {
         XCTAssertNil(downloads.file("e", page: 1))
         XCTAssertNil(downloads.sizes(of: entry), "the page sizes are not known yet")
         downloads.remove("e", server: nil)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: "e").path()))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: "e").path(percentEncoded: false)))
     }
 
     func testImagesAreDecodedNoWiderThanNeeded() async throws {
