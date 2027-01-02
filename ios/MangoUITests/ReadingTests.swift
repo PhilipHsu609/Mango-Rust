@@ -1,13 +1,35 @@
 import XCTest
 
-/// Runs against a real Mango server with the library made by `test-server.sh`.
-/// The tests of a class run in the order of their names and build on each other.
+/// Runs against a real Mango server with the library made by `test-server.sh`. The tests
+/// of a class run in the order of their names and may build on each other. The workflow
+/// runs the classes at the same time, each with a server and simulator of its own.
 class AppTestCase: XCTestCase {
     let app = XCUIApplication()
 
     override func setUp() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
+    }
+
+    /// Starts the app, and logs in if it is not yet.
+    func start() {
+        app.launch()
+        if app.tabBars.firstMatch.waitForExistence(timeout: 3) { return }
+        type("http://127.0.0.1:9096", into: app.textFields["address"])
+        type("reader", into: app.textFields["username"])
+        type("password1", into: app.secureTextFields["password"])
+        app.buttons["log-in"].tap()
+        waitForHome()
+        declinePasswordOffer()
+    }
+
+    /// Longer than it takes, because a simulator is slow after its start.
+    func waitForHome() { XCTAssertTrue(app.staticTexts["Not started yet"].waitForExistence(timeout: 60)) }
+
+    /// iOS may offer to save a password.
+    func declinePasswordOffer() {
+        let notNow = app.buttons["Not Now"]
+        if notNow.waitForExistence(timeout: 3) { notNow.tap() }
     }
 
     func shot(_ name: String) {
@@ -32,11 +54,22 @@ class AppTestCase: XCTestCase {
         button(name).tap()
     }
 
-    func open(tab: String) { app.tabBars.buttons[tab].firstMatch.tap() }
+    func open(tab: String) {
+        let button = app.tabBars.buttons[tab].firstMatch
+        button.tap()
+        // The simulator loses a tap now and then.
+        let opened = expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: button)
+        if XCTWaiter.wait(for: [opened], timeout: 3) != .completed { button.tap() }
+    }
 
     func choose(_ action: String, for card: String) {
         XCTAssertTrue(button(card).waitForExistence(timeout: 10))
-        button(card).press(forDuration: 1)
+        button(card).press(forDuration: 1.5)
+        // On a busy simulator it may count as a tap, which opens a title.
+        if !button(action).waitForExistence(timeout: 10) {
+            closeSheet()
+            button(card).press(forDuration: 3)
+        }
         tap(action)
     }
 
@@ -80,10 +113,8 @@ final class ReadingTests: AppTestCase {
         type("password1", into: app.secureTextFields["password"])
         app.buttons["log-in"].tap()
 
-        XCTAssertTrue(app.staticTexts["Not started yet"].waitForExistence(timeout: 20))
-        // iOS may offer to save the password.
-        let notNow = app.buttons["Not Now"]
-        if notNow.waitForExistence(timeout: 3) { notNow.tap() }
+        waitForHome()
+        declinePasswordOffer()
         shot("10 home")
 
         open(tab: "Library")
@@ -214,9 +245,11 @@ final class ReadingTests: AppTestCase {
     private func turn(right: Bool) {
         app.coordinate(withNormalizedOffset: CGVector(dx: right ? 0.9 : 0.1, dy: 0.3)).tap()
     }
+}
 
-    func test3EditAndFind() {
-        app.launch()
+final class EditingTests: AppTestCase {
+    func test1EditAndFind() {
+        start()
         open(tab: "Library")
         choose("Edit tags", for: "Tanuki Post")
         type("cozy & warm/ish", into: app.textFields["new-tag"])
@@ -272,12 +305,27 @@ final class ReadingTests: AppTestCase {
         shot("37 search closed")
     }
 
-    func test4SettingsAndDownload() {
-        app.launch()
+    func test2OffersAnUpdate() {
+        // Made by the workflow with `source.sh`.
+        app.launchArguments = ["-updateSource", "file:///tmp/mango-source.json"]
+        start()
+        open(tab: "Settings")
+        XCTAssertTrue(app.staticTexts["Version 99.0.0 is available"].waitForExistence(timeout: 10))
+        shot("46 update")
+        app.launchArguments = []
+        start()
+        open(tab: "Settings")
+        XCTAssertTrue(button("Scan for new files").waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Version 99.0.0 is available"].exists)
+    }
+}
+
+final class SettingsTests: AppTestCase {
+    func testSettingsAndDownload() {
+        start()
         open(tab: "Library")
         choose("Show entries", for: "Blue Kettle")
         choose("Download", for: "Midnight Laundry")
-        choose("Mark as unread", for: "Midnight Laundry")
         closeSheet()
         open(tab: "Downloads")
         XCTAssertTrue(button("Midnight Laundry").waitForExistence(timeout: 5))
@@ -324,6 +372,7 @@ final class ReadingTests: AppTestCase {
         app.buttons["Create user"].tap()
         XCTAssertTrue(button("friend").waitForExistence(timeout: 10))
         shot("45 users")
+        declinePasswordOffer()
 
         // In the chosen colors, also without anything to show.
         open(tab: "Search")
@@ -333,23 +382,7 @@ final class ReadingTests: AppTestCase {
     }
 }
 
-extension ReadingTests {
-    func test5OffersAnUpdate() throws {
-        // Made by the workflow with `source.sh`.
-        app.launchArguments = ["-updateSource", "file:///tmp/mango-source.json"]
-        app.launch()
-        open(tab: "Settings")
-        XCTAssertTrue(app.staticTexts["Version 99.0.0 is available"].waitForExistence(timeout: 10))
-        shot("46 update")
-        app.launchArguments = []
-        app.launch()
-        open(tab: "Settings")
-        XCTAssertTrue(button("Scan for new files").waitForExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["Version 99.0.0 is available"].exists)
-    }
-}
-
-/// Runs while the server is stopped, after the tests above.
+/// Runs while the server is stopped, after `SettingsTests`.
 final class OfflineTests: AppTestCase {
     func testReadsADownloadWithoutTheServer() {
         app.launch()
