@@ -12,10 +12,10 @@ Do not open a public issue. Use **Security → Report a vulnerability** on GitHu
 
 | Asset | Why it matters |
 |---|---|
-| Library files | Admins can delete them permanently from the web UI |
+| Library files | Admins can move them, and delete them permanently, from the web UI |
 | Reading habits and library contents | Private; reveals what a person reads |
 | Passwords and login tokens | In the database: bcrypt hashes, but tokens in plain text |
-| Admin access | Manages users, edits metadata, uploads covers, deletes files |
+| Admin access | Manages users, edits metadata, uploads covers, moves and deletes files |
 | The host | The server parses untrusted archives and images, with libraries written in C |
 
 ## Trust boundaries
@@ -27,7 +27,7 @@ flowchart LR
   U[Reader or admin] -->|session cookie, Basic, Bearer| P[Reverse proxy]
   P -->|plain HTTP| M[Mango-Rust]
   M --> D[(Database, info.json, uploads)]
-  M -->|read, delete| L[Library]
+  M -->|read, move, delete| L[Library]
   F[Downloaded archives] --> L
 ```
 
@@ -59,6 +59,7 @@ flowchart LR
 - Uploaded covers can have up to 32 MB and must contain an image (**tested**).
 - SVG files are served with a policy that blocks scripts.
 - Deleting a file needs its current size and modification time, never follows a link to its target, and is logged with the admin's name.
+- Moving files stays inside the library: a new folder is a single name without slashes or a leading dot (**tested**). Files are never replaced, and moves are logged with the admin's name.
 - Release images carry a build provenance attestation.
 
 ## Weaknesses
